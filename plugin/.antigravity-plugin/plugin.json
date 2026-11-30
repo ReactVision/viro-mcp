@@ -3,7 +3,7 @@
   "name": "reactvision-xr-builder",
   "displayName": "ReactVision XR Builder",
   "version": "1.1.0",
-  "description": "Build, preview, validate and render ViroReact AR and VR scenes with ReactVision's MCP: live 3D previews, component docs, examples and 8th Wall migration.",
+  "description": "Build, preview, validate and render ViroReact AR and VR scenes with ReactVision's MCP: Viro Live 3D previews of your own code, component docs, examples, Studio scenes to code and 8th Wall migration.",
   "logo": "assets/logo.png",
   "author": {
     "name": "ReactVision",
@@ -12,7 +12,7 @@
   "homepage": "https://www.reactvision.xyz/mcp",
   "repository": "https://github.com/ReactVision/viro-mcp",
   "license": "Elastic-2.0",
-  "keywords": ["ReactVision", "ViroReact", "XR", "AR", "VR", "React Native", "8th Wall", "Meta Quest", "visionOS"],
+  "keywords": ["ReactVision", "ViroReact", "XR", "AR", "VR", "React Native", "8th Wall", "Meta Quest", "visionOS", "Viro Live"],
   "suggestedPrompts": [
     "Build an AR scene that places a 3D model on a detected floor, and preview it",
     "Which ViroReact components work on Meta Quest and visionOS?",
