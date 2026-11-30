@@ -330,7 +330,7 @@ describe('scene tool argument schemas', () => {
 
 // The checks behind an unplayable AR bowling scene: values of the wrong shape,
 // props from another renderer, and scenes that validate but do not behave.
-describe('validate_scene open schemas and web-only props', () => {
+describe('validate_scene value and structure checks', () => {
   type Issue = { level: string; kind: string; prop?: string; line: number; message: string; suggestion?: string };
   const prop = (name: string, type: string) => ({ name, type, optional: true });
   const row = (name: string, props: { name: string; type: string; optional: boolean }[], events: string[] = []) => ({
@@ -383,6 +383,60 @@ describe('validate_scene open schemas and web-only props', () => {
   const validate = validator({ db: metaTable });
   const kinds = (issues: Issue[]) => issues.map((i) => `${i.level} ${i.kind}${i.prop ? ` ${i.prop}` : ''}`);
 
+  it('reports literal values of the wrong shape, nested object members included', async () => {
+    const issues = await validate(`
+      const PINS = [[[0, 0, -1], [1, 0, -1]]] as [number, number, number][];
+      export default () => <ViroARScene>
+        <ViroBox position={PINS[0]} scale="0.5" opacity="1" physicsBody={{ type: 'Rigid' }} />
+        <ViroSphere position={[0, 1]} rotation={[0, '45', 0]} physicsBody={{ type: 'Dynamic', shape: { type: 'Ball', params: [0.1] } }} />
+        <ViroARPlaneSelector alignment="Floor" />
+      </ViroARScene>;`);
+    expect(issues.filter((i) => i.kind === 'invalid_value').map((i) => `${i.prop}: ${i.message}`)).toEqual([
+      'position: <ViroBox> position is every element of PINS is wrong: a nested array; expected [x, y, z] numbers',
+      'scale: <ViroBox> scale is a string; expected [x, y, z] numbers',
+      'opacity: <ViroBox> opacity is a string ("1"); expected a number',
+      'physicsBody: <ViroBox> physicsBody is type: "Rigid", which is not one of "Dynamic", "Kinematic", "Static"',
+      'position: <ViroSphere> position is 2 elements; expected 3 ([x, y, z])',
+      'rotation: <ViroSphere> rotation is an array containing a string; expected [x, y, z] numbers',
+      'physicsBody: <ViroSphere> physicsBody is shape: type: "Ball", which is not one of "Box", "Sphere", "Compound"',
+      'alignment: <ViroARPlaneSelector> alignment is "Floor", which is not one of "Horizontal", "HorizontalUpward", "Vertical"',
+    ]);
+    expect(issues.every((i) => i.kind !== 'invalid_value' || i.level === 'error')).toBe(true);
+  });
+
+  it('checks both branches of a conditional and a const declared once', async () => {
+    const issues = await validate(`
+      const LANE = [0, 0];
+      export default ({ on }) => <ViroNode position={on ? [0, 0, 0] : [1, 2]}><ViroBox position={LANE} /></ViroNode>;`);
+    expect(kinds(issues)).toEqual(['error invalid_value position', 'error invalid_value position']);
+  });
+
+  it('says nothing about values it cannot know or that fit', async () => {
+    expect(await validate(`
+      const PINS = [[0, 0, -1], [[1, 0, -1]]];
+      const at = (i) => [i, 0, 0];
+      export default ({ p, i }) => {
+        const shadowed = [0, 0];
+        const f = (shadowed) => <ViroBox position={shadowed} />;
+        return <ViroARScene>
+          <ViroBox position={PINS[i]} scale={[0.2, 0.2, 0.2]} rotation={at(i)} opacity={p.o} />
+          <ViroBox position={[...p]} physicsBody={{ type: 'Dynamic', mass: 2, velocity: [0, 0, 0], unknownKey: 'x' }} />
+          <ViroText text="t" scale={[0.3, 0.3, 0.3]} position={p.at} />
+        </ViroARScene>;
+      };`)).toEqual([]);
+  });
+
+  it('does not resolve a name a destructured binding shadows', async () => {
+    expect(await validate(`
+      const scale = 0.5;
+      function Pin({ scale }) { return <ViroBox scale={scale} />; }
+      export default () => { const { position } = props; const position2 = 1; return <ViroBox position={position} />; };`)).toEqual([]);
+    expect(await validate(`
+      import { position } from './layout';
+      function label() { const position = 'top'; return position; }
+      export default () => <ViroBox position={position} />;`)).toEqual([]);
+  });
+
   it('warns about a prop only the web renderer reads, and only warns for an open schema', async () => {
     const issues = await validate(`export default () => <>
       <ViroARSceneNavigator initialScene={{}} webRendererOptions={{}} style={{ flex: 1 }} bogus={1} />
@@ -395,8 +449,77 @@ describe('validate_scene open schemas and web-only props', () => {
     ]);
   });
 
+  it('warns about a plane selector with no ref, or one that never receives anchors, with the known trap', async () => {
+    const issues = await validate(`export default () => <ViroARScene>
+      <ViroARPlaneSelector><ViroBox /></ViroARPlaneSelector>
+    </ViroARScene>;`);
+    expect(kinds(issues)).toEqual(['warning unwired_plane_selector']);
+    expect(issues[0]).toMatchObject({ line: 2 });
+    expect(issues[0]!.message).toContain('has no ref');
+    expect(issues[0]!.suggestion).toContain('handleAnchorFound');
+
+    const noForwarding = await validate(`export default () => { const r = useRef(null);
+      return <ViroARScene><ViroARPlaneSelector ref={r} /></ViroARScene>; };`);
+    expect(noForwarding[0]!.message).toContain('no handleAnchorFound call');
+
+    expect(await validate(`export default () => <ViroARScene onAnchorFound={(a) => r.current?.handleAnchorFound(a)}>
+      <ViroARPlaneSelector ref={r} /></ViroARScene>;`)).toEqual([]);
+    // The ref comes from props or a spread, so the forwarding can be in another file.
+    expect(await validate(`export default (props) => <ViroARPlaneSelector ref={props.selectorRef} />;`)).toEqual([]);
+    expect(await validate(`export default ({ selectorRef }) => <ViroARPlaneSelector ref={selectorRef} />;`)).toEqual([]);
+    expect(kinds(await validate(`export const Selector = (p) => <ViroARPlaneSelector {...p} />;`))).toEqual(['warning spread_skipped']);
+  });
+
+  it('warns about text drawn under a centimetre tall, only from literal sizes', async () => {
+    const issues = await validate(`
+      const S = { fontSize: 72 };
+      export default ({ styles, s }) => <ViroARScene>
+        <ViroText text="a" scale={[0.008, 0.008, 0.008]} style={{ fontSize: 48 }} />
+        <ViroText text="b" scale={[0.05, 0.05, 0.05]} />
+        <ViroText text="c" scale={[0.012, 0.012, 0.012]} style={S} />
+        <ViroText text="ok" scale={[0.3, 0.3, 0.3]} style={{ fontSize: 30 }} />
+        <ViroText text="unknown size" scale={[0.008, 0.008, 0.008]} style={styles.label} />
+        <ViroText text="unknown scale" scale={s} style={{ fontSize: 48 }} />
+      </ViroARScene>;`);
+    expect(issues.map((i) => `${i.kind} L${i.line}`)).toEqual(['text_too_small L4', 'text_too_small L5', 'text_too_small L6']);
+    expect(issues[0]!.message).toContain('about 3.8 mm tall');
+    expect(issues[0]!.suggestion).toContain('fontSize 18 to 30 at scale 0.2 to 0.4');
+    expect(issues.map((i) => `${i.message} ${i.suggestion}`).join(' ')).not.toMatch(/scale at 1/);
+  });
+
+  it('warns about a scale-built collider, a thin static box and a constant velocity', async () => {
+    const issues = await validate(`export default ({ thrown }) => <ViroARScene>
+      <ViroBox scale={[0.65, 0.01, 1.15]} physicsBody={{ type: 'Static' }} />
+      <ViroBox width={0.65} height={0.01} length={1.15} physicsBody={{ type: 'Kinematic' }} />
+      <ViroSphere radius={0.1} physicsBody={{ type: 'Dynamic', velocity: thrown ? [0, 0, -3.2] : [0, 0, 0] }} />
+      <ViroBox width={0.65} height={0.1} length={1.15} scale={[1, 0.1, 1]} physicsBody={{ type: 'Static' }} />
+    </ViroARScene>;`);
+    expect(issues.map((i) => `${i.level} ${i.kind} L${i.line}`)).toEqual([
+      'warning scaled_physics_collider L2',
+      'warning thin_physics_box L3',
+      'warning constant_physics_velocity L4',
+      'warning scaled_physics_collider L5',
+    ]);
+    expect(issues[0]!.message).toContain('core on that axis is -0.035 m');
+    expect(issues[2]!.suggestion).toContain('setVelocity or applyImpulse');
+  });
+
+  it('leaves well-built physics alone', async () => {
+    expect(await validate(`export default () => <ViroARScene>
+      <ViroBox width={0.65} height={0.05} length={1.15} physicsBody={{ type: 'Static' }} />
+      <ViroBox scale={[0.65, 0.01, 1.15]} physicsBody={{ type: 'Static', shape: { type: 'Box', params: [0.65, 0.05, 1.15] } }} />
+      <Viro3DObject source={m} scale={[0.01, 0.01, 0.01]} physicsBody={{ type: 'Dynamic' }} />
+      <ViroBox width={0.01} height={0.01} length={0.01} physicsBody={{ type: 'Dynamic', velocity: [0, 0, 0] }} />
+      <ViroBox physicsBody={{ type: 'Static', velocity: [0, 0, -1] }} />
+      <ViroNode scale={[0.01, 0.01, 0.01]} physicsBody={{ type: 'Dynamic', mass: 1 }}><Viro3DObject source={m} /></ViroNode>
+      <ViroSphere radius={1} scale={[0.05, 0.05, 0.05]} physicsBody={{ type: 'Dynamic', mass: 1 }} />
+      <ViroBox width={10} height={10} length={10} scale={[0.05, 0.05, 0.05]} physicsBody={{ type: 'Static' }} />
+      <ViroBox scale={[0.65, 0.1, 1.15]} physicsBody={{ type: 'Static' }} />
+    </ViroARScene>;`)).toEqual([]);
+  });
+
   // develop can deploy before production's knowledge DB is rebuilt.
-  it('runs against an index built before the open schemas and web rows, and never throws', async () => {
+  it('runs against an index built before the alias table, open schemas and web rows, and never throws', async () => {
     const scene = `export default () => <ViroARScene>
       <ViroBox scale="0.5" bogus={1} />
       <ViroController onClick={() => {}} />
@@ -404,7 +527,7 @@ describe('validate_scene open schemas and web-only props', () => {
     </ViroARScene>;`;
     for (const db of [{}, { db: { prepare: () => { throw new Error('no such table: metadata'); } } }, { db: { prepare: () => ({ get: () => undefined }) } }]) {
       const issues = await validator(db)(scene);
-      expect(kinds(issues)).toEqual(['error unknown_prop bogus', 'error unknown_prop onClick']);
+      expect(kinds(issues)).toEqual(['error unknown_prop bogus', 'error unknown_prop onClick', 'warning unwired_plane_selector']);
     }
   });
 });

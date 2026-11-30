@@ -104,7 +104,7 @@ Every tool is prefixed `reactviro_`. The tools below are all in this repository;
 
 **Scenes**
 
-- `validate_scene`: lint TSX against the extracted prop schemas, report what the target platforms do not support, and list the assets it needs
+- `validate_scene`: lint TSX against the extracted prop schemas and value types, warn about common AR and physics mistakes (an unwired `ViroARPlaneSelector`, text too small to read, thin or scaled colliders, a constant `velocity`), report what the target platforms do not support, and list the assets it needs
 - `diagnose_error`: match an error or stack trace against curated known issues
 
 **Only on the hosted server**

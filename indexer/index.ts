@@ -17,7 +17,7 @@ import { fileURLToPath } from 'url';
 import { mkdirSync, existsSync } from 'fs';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
-import { extractApi, extractNamedType, type NamedApis } from './ast.js';
+import { extractApi, extractNamedType, extractTypeAliases, type NamedApis, type TypeAlias } from './ast.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const KB_DIR  = join(__dirname, '..', 'knowledge');
@@ -86,6 +86,25 @@ async function resolveCommonApi(componentsRoot: string): Promise<NamedApis | nul
   const object = extractNamedType(source, 'ViroCommonProps.ts', 'ViroObjectProps');
   if (!common && !object) return null;
   return { ...(common ? { ViroCommonProps: common } : {}), ...(object ? { ViroObjectProps: object } : {}) };
+}
+
+/**
+ * The exported type aliases of the components walk, outside `.web` files. A
+ * name declared with two different shapes is dropped rather than guessed.
+ */
+function collectTypeAliases(files: FileRow[]): Record<string, TypeAlias> {
+  const out: Record<string, TypeAlias> = {};
+  const conflicting = new Set<string>();
+  for (const f of files) {
+    if (f.pkg !== 'components' || !/\.tsx?$/i.test(f.path) || /\.web\.tsx?$/i.test(f.path)) continue;
+    for (const [name, alias] of Object.entries(extractTypeAliases(f.source, f.path))) {
+      const seen = out[name];
+      if (seen && JSON.stringify(seen) !== JSON.stringify(alias)) conflicting.add(name);
+      else out[name] = alias;
+    }
+  }
+  for (const name of conflicting) delete out[name];
+  return out;
 }
 
 async function walkDir(
@@ -387,6 +406,8 @@ async function main(): Promise<void> {
   console.log(`📊 AST extraction:`);
   console.log(`   components with extracted props/events: ${withApi}`);
   console.log(`   open schemas (an unresolved type in the props): ${openSchemas.length ? openSchemas.join(', ') : 'none'}`);
+  const typeAliases = collectTypeAliases(files);
+  console.log(`   type aliases for value checks: ${Object.keys(typeAliases).length}`);
 
   // Docs
   console.log('\n📄 Indexing docs...');
@@ -396,6 +417,7 @@ async function main(): Promise<void> {
   const db = createDatabase();
   // Read by reactviro_validate_scene, which skips the matching checks when a row is absent.
   populateDatabase(db, files, docs, {
+    type_aliases: JSON.stringify(typeAliases),
     open_schemas: JSON.stringify(openSchemas),
   });
   await embedFiles(db);

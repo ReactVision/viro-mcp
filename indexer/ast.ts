@@ -40,6 +40,11 @@ export interface ExtractedMembers { props: ExtractedProp[]; events: ExtractedEve
 /** The shared prop types from AR/ViroCommonProps.ts, resolved once by the indexer. */
 export interface NamedApis { ViroCommonProps?: ExtractedMembers; ViroObjectProps?: ExtractedMembers }
 
+export type TypeAlias =
+  | { kind: 'tuple3' }
+  | { kind: 'enum'; values: string[] }
+  | { kind: 'object'; members: Record<string, string> };
+
 // Not read from react-native's types: the ViewProps a scene plausibly writes on a Viro component.
 export const RN_VIEW_PROPS = [
   'style', 'testID', 'nativeID', 'pointerEvents', 'onLayout', 'accessible', 'accessibilityLabel',
@@ -308,6 +313,86 @@ export function extractNamedType(
     return null;
   }
 }
+
+function stringLiteralUnion(t: ts.TypeNode): string[] | null {
+  if (ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal)) return [t.literal.text];
+  if (!ts.isUnionTypeNode(t)) return null;
+  const out: string[] = [];
+  for (const m of t.types) {
+    const v = stringLiteralUnion(m);
+    if (!v) return null;
+    out.push(...v);
+  }
+  return out;
+}
+
+/**
+ * Exported type aliases a scene's literal values can be checked against: a
+ * tuple of three numbers, a union of string literals, or an object type
+ * (member name to its type text).
+ */
+/**
+ * Members of an object type, an intersection of them, or a union of them. In a union a
+ * member's string-literal values are merged; a member whose branches disagree otherwise is dropped.
+ */
+function objectAliasMembers(t: ts.TypeNode, sf: ts.SourceFile): Record<string, string> | null {
+  if (ts.isParenthesizedTypeNode(t)) return objectAliasMembers(t.type, sf);
+  if (ts.isTypeLiteralNode(t)) {
+    const members: Record<string, string> = {};
+    for (const m of t.members) {
+      if (ts.isPropertySignature(m) && m.type && ts.isIdentifier(m.name)) members[m.name.text] = nodeText(m.type, sf);
+    }
+    return members;
+  }
+  if (ts.isIntersectionTypeNode(t)) {
+    const parts = t.types.map(p => objectAliasMembers(p, sf));
+    return parts.every(p => p) ? Object.assign({}, ...parts) : null;
+  }
+  if (ts.isUnionTypeNode(t)) {
+    const parts = t.types.map(p => objectAliasMembers(p, sf));
+    if (!parts.every(p => p)) return null;
+    const merged: Record<string, string> = {};
+    for (const key of new Set(parts.flatMap(p => Object.keys(p!)))) {
+      const texts = parts.flatMap(p => (p![key] !== undefined ? [p![key]!] : []));
+      const literals = texts.map(x => x.split('|').map(s => s.trim()));
+      if (literals.every(l => l.every(s => /^(["'])[^"']*\1$/.test(s)))) {
+        merged[key] = [...new Set(literals.flat())].join(' | ');
+      } else if (texts.every(x => x === texts[0])) {
+        merged[key] = texts[0]!;
+      }
+    }
+    return merged;
+  }
+  return null;
+}
+
+export function extractTypeAliases(source: string, filename: string): Record<string, TypeAlias> {
+  const out: Record<string, TypeAlias> = {};
+  try {
+    const sourceFile = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    ts.forEachChild(sourceFile, (node) => {
+      if (!ts.isTypeAliasDeclaration(node) || node.typeParameters) return;
+      if (!node.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) return;
+      const t = node.type;
+      const isNumber = (e: ts.TypeNode): boolean =>
+        e.kind === ts.SyntaxKind.NumberKeyword || (ts.isNamedTupleMember(e) && !e.questionToken && !e.dotDotDotToken && e.type.kind === ts.SyntaxKind.NumberKeyword);
+      const values = stringLiteralUnion(t);
+      if (ts.isTupleTypeNode(t) && t.elements.length === 3 && t.elements.every(isNumber)) {
+        out[node.name.text] = { kind: 'tuple3' };
+      } else if (values) {
+        out[node.name.text] = { kind: 'enum', values };
+      } else {
+        const members = objectAliasMembers(t, sourceFile);
+        if (members) out[node.name.text] = { kind: 'object', members };
+      }
+    });
+  } catch {
+    return {};
+  }
+  return out;
+}
+
+// ─── Public entry point ──────────────────────────────────────────────────────
 
 /**
  * Extract props + events from a single component source file.

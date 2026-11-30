@@ -10,7 +10,7 @@
  * Plus malformed source that must not crash the extractor.
  */
 import { describe, it, expect } from 'vitest';
-import { extractApi, extractNamedType, classExtendsIdentifier } from '../indexer/ast.js';
+import { extractApi, extractNamedType, extractTypeAliases, classExtendsIdentifier } from '../indexer/ast.js';
 import ts from 'typescript';
 
 describe('extractApi', () => {
@@ -283,4 +283,44 @@ describe('extractApi', () => {
     });
   });
 
+});
+
+describe('extractTypeAliases', () => {
+  it('reads an object alias written as a union of objects, intersected with another', () => {
+    const src = `
+      export type ViroPhysicsBodyShape = (
+        | { type: "Box" | "Sphere"; params: number[] }
+        | { type: "Compound"; params?: number[] }
+      ) & { children?: ViroPhysicsBodyShapeChild[] };
+      export type Mixed = { a: number } | { a: string };
+    `;
+    expect(extractTypeAliases(src, 'ViroUtils.ts')).toEqual({
+      ViroPhysicsBodyShape: { kind: 'object', members: { type: '"Box" | "Sphere" | "Compound"', params: 'number[]', children: 'ViroPhysicsBodyShapeChild[]' } },
+      Mixed: { kind: 'object', members: {} },
+    });
+  });
+
+  it('keeps exported 3-number tuples, string-literal unions and object types', () => {
+    const src = `
+      export type Viro3DPoint = [
+        number, // x
+        number, // y
+        number // z
+      ];
+      export type ViroPhysicsBodyType = "Dynamic" | "Kinematic" | "Static";
+      export type ViroPhysicsBody = { type: ViroPhysicsBodyType; mass?: number; };
+      export type Viro2DPoint = [number, number];
+      export type ViroSource = ImageSourcePropType;
+      type Internal = "a" | "b";
+    `;
+    expect(extractTypeAliases(src, 'ViroUtils.ts')).toEqual({
+      Viro3DPoint: { kind: 'tuple3' },
+      ViroPhysicsBodyType: { kind: 'enum', values: ['Dynamic', 'Kinematic', 'Static'] },
+      ViroPhysicsBody: { kind: 'object', members: { type: 'ViroPhysicsBodyType', mass: 'number' } },
+    });
+  });
+
+  it('returns an empty table for malformed source', () => {
+    expect(() => extractTypeAliases('export type = [number,', 'Broken.ts')).not.toThrow();
+  });
 });
