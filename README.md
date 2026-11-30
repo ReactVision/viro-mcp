@@ -117,7 +117,7 @@ The hosted server uses OAuth 2.1 ("Sign in with ReactVision"). A request without
 
 ## Running it locally
 
-Requires Node 20.12 or later.
+Requires Node 22.12 or later.
 
 ```bash
 npm install
