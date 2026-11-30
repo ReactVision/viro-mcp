@@ -132,7 +132,7 @@ Args:
     description: `Searches the ${config.projectName} codebase using FTS5 + regex fallback. Returns matching lines with file path and line number.
 
 Args:
-  - query: Search term or regex pattern. Examples: "onAnchorFound", "shaderModifiers", "physicalWidth"
+  - query: A search term, several words, or a regex pattern. Examples: "onAnchorFound", "physicsBody onCollision", "shaderModifiers". Several words separated by spaces match lines holding any of them, and lines holding more of them come first. A query with regex characters (such as . | * or \\b) is matched as one regex.
   - pkg (optional): Limit to one package
   - language (optional): Limit to one language type
   - limit: Max results (default: 40)

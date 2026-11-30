@@ -99,8 +99,38 @@ function cosine(a: Float32Array, b: Float32Array): number {
   return dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
-export function openDb(): StarterDb {
-  const db = new Database(DB_PATH, { readonly: true });
+/**
+ * A query with whitespace and no regex metacharacters is a list of words: any
+ * one of them matches a line, and lines matching more of them rank first.
+ * Anything else stays one regex, which the `\b...\b` callers rely on.
+ */
+export interface QueryPlan {
+  regex: RegExp;
+  /** Lowercased words, or null for a single regex. */
+  terms: string[] | null;
+  /** FTS5 MATCH expressions to try in order: all words, then any word. */
+  matches: string[];
+}
+
+export function planQuery(query: string): QueryPlan | null {
+  const trimmed = query.trim();
+  if (/\s/.test(trimmed) && !/[\\^$.|?*+()[\]{}]/.test(trimmed)) {
+    const terms = [...new Set(trimmed.split(/\s+/).map(t => t.toLowerCase()))];
+    // Quoted, because FTS5 rejects barewords holding characters such as - : /
+    const quoted = terms.map(t => `"${t.replace(/"/g, '""')}"`);
+    return {
+      regex: new RegExp(terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'i'),
+      terms,
+      matches: [quoted.join(' AND '), quoted.join(' OR ')],
+    };
+  }
+  try { return { regex: new RegExp(query, 'i'), terms: null, matches: [query] }; } catch { return null; }
+}
+
+const MAX_RANKED_LINES = 2000;
+
+export function openDb(path: string = DB_PATH): StarterDb {
+  const db = new Database(path, { readonly: true });
   db.pragma('journal_mode = WAL');
 
   const stmtCount = db.prepare<[B], { n: number }>(`
@@ -172,7 +202,9 @@ export function openDb(): StarterDb {
     return map;
   }
 
-  function lineHits(rows: { id: number; path: string; pkg: string; language: string }[], regex: RegExp, limit: number): SearchHit[] {
+  type FileRef = { id: number; path: string; pkg: string; language: string };
+
+  function lineHits(rows: FileRef[], regex: RegExp, limit: number): SearchHit[] {
     const hits: SearchHit[] = [];
     for (const row of rows) {
       if (hits.length >= limit) break;
@@ -186,6 +218,46 @@ export function openDb(): StarterDb {
       }
     }
     return hits;
+  }
+
+  // Every matching line of every row, best first: more distinct terms, then the row's order.
+  function rankedLineHits(rows: FileRef[], plan: QueryPlan & { terms: string[] }, limit: number): SearchHit[] {
+    const found: { hit: SearchHit; score: number; order: number }[] = [];
+    for (const row of rows) {
+      if (found.length >= MAX_RANKED_LINES) break;
+      const src = stmtSource.get(row.id);
+      if (!src) continue;
+      const lines = src.source.split('\n');
+      for (let i = 0; i < lines.length && found.length < MAX_RANKED_LINES; i++) {
+        const line = lines[i]!;
+        if (!plan.regex.test(line)) continue;
+        const lower = line.toLowerCase();
+        const score = plan.terms.filter(t => lower.includes(t)).length;
+        found.push({ hit: { path: row.path, pkg: row.pkg, language: row.language, line: i + 1, text: line.trim() }, score, order: found.length });
+      }
+    }
+    found.sort((a, b) => b.score - a.score || a.order - b.order);
+    return found.slice(0, limit).map(f => f.hit);
+  }
+
+  function ftsRows(match: string, pkg: string | undefined, language: string | undefined, limit: number) {
+    try { return stmtFts.all({ query: match, pkg: pkg ?? null, language: language ?? null, limit }); } catch { return []; }
+  }
+
+  function poolRows(pkg: string | undefined, language: string | undefined): FileRef[] {
+    return stmtList.all({ pkg: pkg ?? null, language: language ?? null, path: null, limit: 99999, offset: 0 });
+  }
+
+  // Tries all words, then any word, then every file, until one gives line hits.
+  // FTS can match a file whose lines never hold the word: the porter tokenizer stems it.
+  function searchTerms(plan: QueryPlan & { terms: string[] }, pkg: string | undefined, language: string | undefined, limit: number): SearchHit[] {
+    for (const match of plan.matches) {
+      const rows = ftsRows(match, pkg, language, limit * 5);
+      if (rows.length === 0) continue;
+      const hits = rankedLineHits(rows, plan, limit);
+      if (hits.length > 0) return hits;
+    }
+    return rankedLineHits(poolRows(pkg, language), plan, limit);
   }
 
   return {
@@ -207,16 +279,13 @@ export function openDb(): StarterDb {
     },
 
     search({ query, pkg, language, limit }) {
-      let ftsRows: { id: number; path: string; pkg: string; language: string; rank: number }[] = [];
-      try { ftsRows = stmtFts.all({ query, pkg: pkg ?? null, language: language ?? null, limit: limit * 5 }); } catch { /* fallback */ }
+      const plan = planQuery(query);
+      if (!plan) return [];
+      if (plan.terms) return searchTerms({ ...plan, terms: plan.terms }, pkg, language, limit);
 
-      let regex: RegExp;
-      try { regex = new RegExp(query, 'i'); } catch { return []; }
-
-      if (ftsRows.length > 0) return lineHits(ftsRows, regex, limit);
-
-      const pool = stmtList.all({ pkg: pkg ?? null, language: language ?? null, path: null, limit: 99999, offset: 0 });
-      return lineHits(pool, regex, limit);
+      const rows = ftsRows(query, pkg, language, limit * 5);
+      if (rows.length > 0) return lineHits(rows, plan.regex, limit);
+      return lineHits(poolRows(pkg, language), plan.regex, limit);
     },
 
     async searchFilesHybrid({ query, pkg, language, limit }) {
@@ -226,15 +295,15 @@ export function openDb(): StarterDb {
 
       // A valid line regex is required to turn candidate files into line hits,
       // exactly as the sync FTS path does. Bail to FTS on an invalid pattern.
-      let regex: RegExp;
-      try { regex = new RegExp(query, 'i'); } catch { return this.search({ query, pkg, language, limit }); }
+      const plan = planQuery(query);
+      if (!plan) return this.search({ query, pkg, language, limit });
 
-      // (a) FTS candidate files, in rank order (top ~30).
+      // (a) FTS candidate files, in rank order (top ~30). A MATCH syntax error gives none, leaving the vectors.
       let ftsIds: number[] = [];
-      try {
-        const ftsRows = stmtFts.all({ query, pkg: pkg ?? null, language: language ?? null, limit: 30 });
-        ftsIds = ftsRows.map(r => r.id);
-      } catch { /* MATCH syntax rejected the query → rely on vectors */ }
+      for (const match of plan.matches) {
+        ftsIds = ftsRows(match, pkg, language, 30).map(r => r.id);
+        if (ftsIds.length > 0) break;
+      }
 
       // (b) Query vector. If the gateway fails → pure FTS.
       let qVec: Float32Array;
@@ -280,9 +349,11 @@ export function openDb(): StarterDb {
 
       const rows = fusedIds
         .map(id => stmtFileMeta.get(id))
-        .filter((r): r is { id: number; path: string; pkg: string; language: string } => !!r);
+        .filter((r): r is FileRef => !!r);
 
-      return lineHits(rows, regex, limit);
+      if (!plan.terms) return lineHits(rows, plan.regex, limit);
+      const hits = rankedLineHits(rows, { ...plan, terms: plan.terms }, limit);
+      return hits.length > 0 ? hits : this.search({ query, pkg, language, limit });
     },
 
     getDoc(name) {
