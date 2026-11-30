@@ -9,6 +9,8 @@
     {
       "name": "reactvision-xr-builder",
       "source": "./plugin",
+      "category": "development",
+      "tags": ["ar", "vr", "xr", "viroreact", "react-native", "mcp"],
       "description": "Build, preview, validate and render ViroReact AR and VR scenes with ReactVision's MCP: Viro Live 3D previews of your own code, component docs, examples, Studio scenes to code and 8th Wall migration."
     }
   ]
