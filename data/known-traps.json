@@ -107,6 +107,79 @@
       "components": [
         "ViroARPlaneSelector"
       ]
+    },
+    {
+      "id": "physics-velocity-prop-is-constant",
+      "title": "physicsBody velocity is a constant velocity, not a launch, so the body ignores gravity and collisions",
+      "symptoms": [
+        "ignores gravity",
+        "goes straight through the pins",
+        "keeps the same speed",
+        "never slows down",
+        "velocity never changes",
+        "keeps moving in a straight line"
+      ],
+      "explanation": "The velocity key of a Dynamic body's physicsBody prop is set again on every physics step, so neither gravity nor a collision can change it while it is set. A ball given velocity [0, 0, -3.2] keeps moving at 3.2 m/s along -Z through whatever it hits, sinking only slowly, instead of being thrown once. The node ref's setVelocity sets the velocity once and applyImpulse pushes once; after either, physics takes over.",
+      "fix": "Leave velocity out of physicsBody. To launch a body, keep a ref to its node and call `ref.current?.setVelocity([0, 0, -3])` or `ref.current?.applyImpulse([0, 0, -mass * speed], [0, 0, 0])` from the event that throws it, such as onClick.",
+      "affects": [
+        "ios",
+        "android",
+        "web"
+      ],
+      "source": "viro components/Web/viroPhysicsBody.ts and ios/ViroReact/Views/VRTNode.mm (velocity sent as constant), virocore VROPhysicsBody.cpp (applyPresetVelocity); reproduced in a Viro Live bowling scene",
+      "components": [
+        "ViroSphere",
+        "ViroBox",
+        "Viro3DObject"
+      ]
+    },
+    {
+      "id": "physics-kinematic-body-acts-as-wall",
+      "title": "A Dynamic body bounces off a Kinematic one as off a wall, so Kinematic objects cannot be knocked over",
+      "symptoms": [
+        "bounces off the pins",
+        "pins do not fall",
+        "pins don't fall",
+        "pins never fall",
+        "kinematic body does not move when hit",
+        "bounces back off"
+      ],
+      "explanation": "A Kinematic body has infinite mass: it moves only when the code moves it (animation, position), and physics never moves it. A Dynamic ball that hits one bounces back as if it hit a wall, even when the Kinematic object is a small pin whose onCollision starts a falling animation. Only the first object hit reacts, and the ball rolls back.",
+      "fix": "Use Kinematic for scripted obstacles and moving platforms. Make anything meant to be knocked over Dynamic, with a mass (for example 0.4 kg for a pin against a 3 to 5 kg ball) and an explicit shape, and judge whether it fell from its rotation (onTransformUpdate, or the node ref's getTransformAsync after a short wait) rather than from an animation.",
+      "affects": [
+        "ios",
+        "android",
+        "web"
+      ],
+      "source": "Kinematic body semantics (data/ar-domain.json); reproduced in a Viro Live bowling scene",
+      "components": [
+        "ViroSphere",
+        "ViroBox",
+        "Viro3DObject"
+      ]
+    },
+    {
+      "id": "physics-thin-or-scaled-static-collider",
+      "title": "A sphere slides sideways off a static box that is scaled down from a unit box or only about 1 cm thick",
+      "symptoms": [
+        "slides sideways",
+        "slides off the lane",
+        "rolls off the side",
+        "falls through the lane",
+        "falls off the floor box",
+        "ball drifts sideways"
+      ],
+      "explanation": "In Viro 3.3.0 and earlier, a physics box inferred from a ViroBox is built from its unscaled geometry and then scaled, keeping the collision margin Bullet gave the unscaled box (4 cm for a 1 m box). With scale={[0.65, 0.01, 1.15]} on a 1 m box the core is thinner than the margin on that axis, and sphere-on-box contact pushes the sphere sideways until it falls off. On the web renderer a box built with width/height/length but only 0.5 to 1 cm thick slides a sphere the same way; 1.5 cm and thicker held it. Box on box contact is not affected. Native is expected to match for the scaled box, since it shares the code path; the 1 cm dimension-built case was not tested on a device.",
+      "fix": "Build a static surface that a sphere rests on with width, height and length in metres, not scale on a unit box, and give it real thickness (at least 2 cm, 5 cm is safer), keeping its top at the surface height: `<ViroBox position={[0, -0.025, -0.85]} width={0.65} height={0.05} length={1.15} physicsBody={{ type: 'Static', friction: 0.7 }} />`. An explicit shape `{ type: 'Box', params: [width, height, length] }` takes the full width, height and length, not half of them.",
+      "affects": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "virocore VROPhysicsShape.cpp (box inferred from unscaled bounds, then setLocalScaling); reproduced in Viro Live's renderer with a bowling lane",
+      "components": [
+        "ViroBox"
+      ]
     }
   ]
 }

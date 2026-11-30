@@ -59,6 +59,9 @@ describe('matchTraps', () => {
 
   it.each([
     ['ar-plane-selector-needs-anchor-event-wiring', 'I tap the floor but no planes appear and nothing is placed.'],
+    ['physics-velocity-prop-is-constant', 'The thrown ball ignores gravity and goes straight through the pins.'],
+    ['physics-kinematic-body-acts-as-wall', 'The ball bounces off the pins and the pins do not fall.'],
+    ['physics-thin-or-scaled-static-collider', 'The ball slides sideways on the lane and falls through the lane.'],
   ])('matches only %s for its error text', (id, errorText) => {
     expect(matchTraps(errorText, traps).map((m) => m.trap.id)).toEqual([id]);
   });

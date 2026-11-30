@@ -37,22 +37,22 @@
   "physics_body_types": [
     {
       "name": "Static",
-      "description": "Infinite mass, never moves. Other bodies collide against it.",
-      "when_to_use": "Floors, walls, immovable scenery.",
+      "description": "Infinite mass, never moves. Other bodies collide against it. A surface that a sphere rests on needs real thickness: build the ViroBox with width, height and length in metres (at least 2 cm thick, 5 cm is safer), not with scale on a unit box. A scaled-down box, or one only about 1 cm thick, lets a resting sphere slide off sideways. An explicit Box shape's params are the full width, height and length, not half of them.",
+      "when_to_use": "Floors, walls, lanes, tables, immovable scenery.",
       "required_props": ["type: 'Static'", "mass: 0"],
       "optional_props": ["shape", "friction", "restitution"]
     },
     {
       "name": "Dynamic",
-      "description": "Affected by gravity and forces. Reacts to collisions.",
-      "when_to_use": "Falling objects, projectiles, anything that should respond to physics.",
+      "description": "Affected by gravity and forces. Reacts to collisions. The velocity key is a constant velocity set again on every physics step, so neither gravity nor a collision can change it while it is set; to launch or throw a body, call setVelocity or applyImpulse on the node's ref (for example from onClick) instead. Give a body that should tip or fall over a mass and an explicit shape.",
+      "when_to_use": "Falling objects, projectiles, balls, and anything meant to be knocked over (pins, blocks, cans).",
       "required_props": ["type: 'Dynamic'", "mass: > 0"],
       "optional_props": ["shape", "friction", "restitution", "useGravity", "velocity", "force", "torque", "enabled"]
     },
     {
       "name": "Kinematic",
-      "description": "Moves only when you tell it to (via animations / explicit position changes). Not affected by physics but other Dynamic bodies bounce off it.",
-      "when_to_use": "Moving platforms, animated obstacles, scripted hazards.",
+      "description": "Moves only when you tell it to (via animations / explicit position changes). Not affected by physics, and it has infinite mass, so a Dynamic body bounces off it as off a wall, whatever its size.",
+      "when_to_use": "Moving platforms, animated obstacles, scripted hazards. Not for objects meant to be knocked over: make those Dynamic.",
       "required_props": ["type: 'Kinematic'", "mass: 0"],
       "optional_props": ["shape", "friction", "restitution"]
     }
