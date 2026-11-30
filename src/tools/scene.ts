@@ -270,7 +270,29 @@ function walkRequires(source: ts.SourceFile, visit: (path: string, line: number)
 
 // ─── DB lookup of extracted API ───────────────────────────────────────────────
 
-interface ComponentApi { name: string; props: ExtractedProp[]; events: ExtractedEvent[] }
+interface ComponentApi {
+  name:   string;
+  props:  ExtractedProp[];
+  events: ExtractedEvent[];
+  /** The indexer could not list every prop (an unresolved type in the props). */
+  open?:  boolean;
+  /** The `<Name>.web` row, for props only the web renderer reads. */
+  web?:   { props: ExtractedProp[]; events: ExtractedEvent[] };
+}
+
+/**
+ * A JSON metadata row written by the indexer, or null. An index built before
+ * the row existed has none, and a test stub has no `db` at all, so the checks
+ * that need it are skipped.
+ */
+function readIndexMeta<T>(db: StarterDb, key: string): T | null {
+  try {
+    const row = db.db?.prepare<[string], { value: string }>('SELECT value FROM metadata WHERE key = ?').get(key);
+    return row ? JSON.parse(row.value) as T : null;
+  } catch {
+    return null;
+  }
+}
 
 export function buildComponentIndex(db: StarterDb): Map<string, ComponentApi> {
   const map = new Map<string, ComponentApi>();
@@ -281,6 +303,14 @@ export function buildComponentIndex(db: StarterDb): Map<string, ComponentApi> {
       props:  row.props_json  ? JSON.parse(row.props_json)  as ExtractedProp[]  : [],
       events: row.events_json ? JSON.parse(row.events_json) as ExtractedEvent[] : [],
     });
+  }
+  for (const name of readIndexMeta<string[]>(db, 'open_schemas') ?? []) {
+    const api = map.get(name);
+    if (api) api.open = true;
+  }
+  for (const [name, api] of map) {
+    const native = name.endsWith('.web') ? map.get(name.slice(0, -'.web'.length)) : undefined;
+    if (native) native.web = { props: api.props, events: api.events };
   }
   return map;
 }
@@ -378,6 +408,8 @@ function checkPlatformSupport(
   return { features_used: [...featuresUsed.keys()], reports, labels: matrix.platform_labels };
 }
 
+const ISSUE_KINDS = ['unknown_component', 'unknown_prop', 'web_only_prop', 'parse_error', 'spread_skipped'] as const;
+
 export function registerSceneTools(server: McpServer, db: StarterDb): void {
 
   // ── validate_scene ────────────────────────────────────────────────────────
@@ -388,9 +420,10 @@ export function registerSceneTools(server: McpServer, db: StarterDb): void {
 Returns a structured list of issues:
   - unknown_component  (e.g. <ViroBoxen ...> — typo)
   - unknown_prop       (e.g. <ViroBox positoin={...} /> — typo)
+  - web_only_prop      (warning: a prop only the web renderer reads)
   - parse_error        (malformed input)
 
-Note: this is a name-and-shape lint, not a full type checker. Use tsc for type validation.
+Note: this is a name-and-shape lint, not a full type checker. unknown_prop is a warning on a component whose props could not all be listed. Use tsc for type validation.
 
 Also reports which target platforms do not support a component or platform-significant prop the scene uses (e.g. shaderModifiers, physicsBody, morphTargets), checked against the platform support matrix. \`platforms\` narrows that report. To check one component, pass a one-line scene such as \`export default () => <ViroARImageMarker />;\`. To look up a feature by name, read ${P}_get_platform_matrix.
 
@@ -409,7 +442,7 @@ Args:
   }, async ({ tsx, platforms }) => {
     interface Issue {
       level:     'error' | 'warning';
-      kind:      'unknown_component' | 'unknown_prop' | 'parse_error' | 'spread_skipped';
+      kind:      (typeof ISSUE_KINDS)[number];
       component?: string;
       prop?:     string;
       line:      number;
@@ -473,16 +506,26 @@ Args:
         });
       }
 
+      const webOnly = new Set([...(api.web?.props ?? []), ...(api.web?.events ?? [])].map(p => p.name).filter(n => !allowed.has(n)));
+
       for (const a of u.attrs) {
         // Common React intrinsics that aren't in component schemas
         if (a.name === 'key' || a.name === 'ref' || a.name === 'children') continue;
-        if (!allowed.has(a.name)) {
+        if (webOnly.has(a.name)) {
+          issues.push({
+            level: 'warning', kind: 'web_only_prop',
+            component: u.tag, prop: a.name, line: u.line,
+            message: `<${u.tag}> prop "${a.name}" is only read on the web renderer.`,
+          });
+        } else if (!allowed.has(a.name)) {
           const suggestion = [...allowed].find(p => p.toLowerCase() === a.name.toLowerCase())
             ?? [...allowed].find(p => p.toLowerCase().includes(a.name.toLowerCase().slice(0, 4)));
           issues.push({
-            level: 'error', kind: 'unknown_prop',
+            level: api.open ? 'warning' : 'error', kind: 'unknown_prop',
             component: u.tag, prop: a.name, line: u.line,
-            message: `<${u.tag}> has no prop "${a.name}"`,
+            message: api.open
+              ? `<${u.tag}> has no listed prop "${a.name}"; its props include a type this index cannot list, so it may still be valid`
+              : `<${u.tag}> has no prop "${a.name}"`,
             ...(suggestion ? { suggestion: `Did you mean "${suggestion}"?` } : {}),
           });
         }

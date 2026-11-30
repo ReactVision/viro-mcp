@@ -55,7 +55,7 @@ describe('extractApi', () => {
     expect(api!.events.map(e => e.name)).toEqual(['onLoadEnd']);
   });
 
-  it('handles intersection types — picks members from the type literal portion only', () => {
+  it('adds the listed React Native view props for a `ViewProps &` intersection', () => {
     const src = `
       type Props = ViewProps & {
         /** Texture source. */
@@ -67,9 +67,39 @@ describe('extractApi', () => {
     `;
     const api = extractApi(src, 'ViroImage.tsx');
     expect(api).not.toBeNull();
-    // Should pick up only what's in the literal, not the inherited ViewProps.
-    expect(api!.props.map(p => p.name).sort()).toEqual(['source', 'width']);
-    expect(api!.events.map(e => e.name)).toEqual(['onError']);
+    const names = api!.props.map(p => p.name);
+    expect(names.slice(0, 2)).toEqual(['source', 'width']);
+    expect(names).toEqual(expect.arrayContaining(['style', 'testID', 'pointerEvents', 'accessibilityLabel', 'id']));
+    expect(api!.props.find(p => p.name === 'style')!.type).toBe('ViewProps["style"]');
+    expect(api!.events.map(e => e.name)).toEqual(['onError', 'onLayout']);
+    expect(api!.open).toBeUndefined();
+  });
+
+  it('follows the first argument of Omit, Pick and Partial', () => {
+    for (const wrapped of ['Omit<ViewProps, "onClick">', 'Pick<ViewProps, "style">', 'Partial<ViewProps>']) {
+      const api = extractApi(`type Props = ${wrapped} & { radius?: number };`, 'ViroThing.tsx')!;
+      expect(api.props.map(p => p.name), wrapped).toContain('style');
+      expect(api.open, wrapped).toBeUndefined();
+    }
+  });
+
+  it('follows the names in interface heritage', () => {
+    const api = extractApi(`interface Props extends ViewProps { radius?: number }`, 'ViroThing.tsx')!;
+    expect(api.props.map(p => p.name)).toEqual(expect.arrayContaining(['radius', 'style']));
+    expect(api.open).toBeUndefined();
+  });
+
+  it('marks the schema open for a reference it cannot resolve', () => {
+    for (const src of [
+      'type Props = ViroWebNodeProps & { radius?: number };',
+      'interface Props extends SomethingElse { radius?: number }',
+      'type Props = React.PropsWithChildren<{}> & { radius?: number };',
+      'type Props = { radius?: number; [key: string]: unknown };',
+    ]) {
+      const api = extractApi(src, 'ViroThing.tsx');
+      expect(api?.open, src).toBe(true);
+      expect(api?.props.map(p => p.name) ?? [], src).not.toContain('style');
+    }
   });
 
   it('returns null when no Props declaration is present', () => {
@@ -158,12 +188,25 @@ describe('extractApi', () => {
       const src = `export type Foo = { bar?: number };`;
       expect(extractNamedType(src, 'x.ts', 'DoesNotExist')).toBeNull();
     });
+
+    it('adds the view props for ViroCommonProps\' Omit<ViewProps, "onClick">', () => {
+      const src = `export type ViroCommonProps = Omit<ViewProps, "onClick"> & { opacity?: number; onClick?: () => void; };`;
+      const result = extractNamedType(src, 'ViroCommonProps.ts', 'ViroCommonProps')!;
+      expect(result.props.map(p => p.name)).toEqual(expect.arrayContaining(['opacity', 'style', 'testID']));
+      expect(result.events.map(e => e.name)).toEqual(['onClick', 'onLayout']);
+    });
   });
 
   describe('extractApi with common props/events (ViroBase merge)', () => {
     const common = {
-      props: [{ name: 'position', type: '[number, number, number]', optional: true }],
-      events: [{ name: 'onClick', signature: '() => void' }],
+      ViroCommonProps: {
+        props: [{ name: 'opacity', type: 'number', optional: true }],
+        events: [{ name: 'onClick', signature: '() => void' }],
+      },
+      ViroObjectProps: {
+        props: [{ name: 'position', type: '[number, number, number]', optional: true }],
+        events: [],
+      },
     };
 
     it('merges common props/events into a ViroBase subclass that also has its own props', () => {
@@ -173,7 +216,7 @@ describe('extractApi', () => {
       `;
       const api = extractApi(src, 'ViroSphere.tsx', common);
       expect(api).not.toBeNull();
-      expect(api!.props.map(p => p.name).sort()).toEqual(['position', 'radius']);
+      expect(api!.props.map(p => p.name).sort()).toEqual(['opacity', 'position', 'radius']);
       expect(api!.events.map(e => e.name)).toEqual(['onClick']);
       expect(api!.props_type).toBe('Props & ViroBaseProps');
     });
@@ -182,7 +225,7 @@ describe('extractApi', () => {
       const src = `export class ViroBox extends ViroBase<{}> {}`;
       const api = extractApi(src, 'ViroBox.tsx', common);
       expect(api).not.toBeNull();
-      expect(api!.props.map(p => p.name)).toEqual(['position']);
+      expect(api!.props.map(p => p.name)).toEqual(['opacity', 'position']);
       expect(api!.events.map(e => e.name)).toEqual(['onClick']);
     });
 
@@ -194,6 +237,38 @@ describe('extractApi', () => {
       const api = extractApi(src, 'NotAViroComponent.tsx', common);
       expect(api).not.toBeNull();
       expect(api!.props.map(p => p.name)).toEqual(['text']);
+    });
+
+    it('merges both halves into a props type that names them without extending ViroBase (ViroButton)', () => {
+      const src = `
+        type Props = ViroCommonProps & ViroObjectProps & { source?: any; };
+        export class ViroButton extends React.Component<Props> {}
+      `;
+      const api = extractApi(src, 'ViroButton.tsx', common)!;
+      expect(api.props.map(p => p.name)).toEqual(['source', 'opacity', 'position']);
+      expect(api.events.map(e => e.name)).toEqual(['onClick']);
+      expect(api.open).toBeUndefined();
+    });
+
+    it('merges only ViroObjectProps when that is the only one named (ViroParticleEmitter)', () => {
+      const src = `
+        type Props = ViroObjectProps & { duration?: number; };
+        export class ViroParticleEmitter extends React.Component<Props> {}
+      `;
+      const api = extractApi(src, 'ViroParticleEmitter.tsx', common)!;
+      expect(api.props.map(p => p.name)).toEqual(['duration', 'position']);
+      expect(api.events).toEqual([]);
+    });
+
+    it('merges both halves for a reference to ViroBaseProps', () => {
+      const api = extractApi(`type Props = ViroBaseProps & { duration?: number; };`, 'ViroThing.tsx', common)!;
+      expect(api.props.map(p => p.name)).toEqual(['duration', 'opacity', 'position']);
+    });
+
+    it('marks the schema open when a named half was not resolved', () => {
+      const api = extractApi(`type Props = ViroObjectProps & { duration?: number; };`, 'ViroThing.tsx')!;
+      expect(api.props.map(p => p.name)).toEqual(['duration']);
+      expect(api.open).toBe(true);
     });
 
     it('lets a component\'s own prop win over a same-named common one', () => {

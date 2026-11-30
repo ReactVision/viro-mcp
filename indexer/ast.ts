@@ -31,7 +31,20 @@ export interface ExtractedApi {
   props_type?:  string;
   props:        ExtractedProp[];
   events:       ExtractedEvent[];
+  /** The props type references something the extractor cannot resolve, so the list is incomplete. */
+  open?:        boolean;
 }
+
+export interface ExtractedMembers { props: ExtractedProp[]; events: ExtractedEvent[] }
+
+/** The shared prop types from AR/ViroCommonProps.ts, resolved once by the indexer. */
+export interface NamedApis { ViroCommonProps?: ExtractedMembers; ViroObjectProps?: ExtractedMembers }
+
+// Not read from react-native's types: the ViewProps a scene plausibly writes on a Viro component.
+export const RN_VIEW_PROPS = [
+  'style', 'testID', 'nativeID', 'pointerEvents', 'onLayout', 'accessible', 'accessibilityLabel',
+  'accessibilityHint', 'accessibilityRole', 'hitSlop', 'collapsable', 'id',
+];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -185,6 +198,60 @@ function splitPropsAndEvents(all: ExtractedProp[]): { props: ExtractedProp[]; ev
   return { props, events };
 }
 
+function viewPropMembers(): ExtractedMembers {
+  return splitPropsAndEvents(RN_VIEW_PROPS.map(name => ({ name, type: `ViewProps["${name}"]`, optional: true })));
+}
+
+const PASS_THROUGH_TYPES = new Set(['Omit', 'Pick', 'Partial']);
+
+/**
+ * Named types a props declaration takes members from: the references in an
+ * intersection (through the first argument of Omit/Pick/Partial) or an
+ * interface's heritage. `open` is set for anything else that can add members
+ * (a qualified name, a union, an index signature).
+ */
+function referencedTypeNames(node: ts.TypeAliasDeclaration | ts.InterfaceDeclaration): { names: string[]; open: boolean } {
+  const names: string[] = [];
+  let open = false;
+  const visitRef = (name: string, args: ts.NodeArray<ts.TypeNode> | undefined): void => {
+    if (PASS_THROUGH_TYPES.has(name) && args?.[0]) visit(args[0]);
+    else names.push(name);
+  };
+  const visit = (t: ts.TypeNode): void => {
+    if (ts.isTypeLiteralNode(t)) {
+      if (t.members.some(ts.isIndexSignatureDeclaration)) open = true;
+    } else if (ts.isIntersectionTypeNode(t)) {
+      t.types.forEach(visit);
+    } else if (ts.isParenthesizedTypeNode(t)) {
+      visit(t.type);
+    } else if (ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName)) {
+      visitRef(t.typeName.text, t.typeArguments);
+    } else {
+      open = true;
+    }
+  };
+  if (ts.isTypeAliasDeclaration(node)) {
+    visit(node.type);
+  } else {
+    if (node.members.some(ts.isIndexSignatureDeclaration)) open = true;
+    for (const clause of node.heritageClauses ?? []) {
+      for (const e of clause.types) {
+        if (ts.isIdentifier(e.expression)) visitRef(e.expression.text, e.typeArguments);
+        else open = true;
+      }
+    }
+  }
+  return { names, open };
+}
+
+/** Appends `extra` members whose names are not taken yet; earlier ones win. */
+function mergeMembers(into: ExtractedMembers, extra: ExtractedMembers): void {
+  const props  = new Set(into.props.map(p => p.name));
+  const events = new Set(into.events.map(e => e.name));
+  for (const p of extra.props)  if (!props.has(p.name))   { props.add(p.name);  into.props.push(p); }
+  for (const e of extra.events) if (!events.has(e.name)) { events.add(e.name); into.events.push(e); }
+}
+
 /**
  * Whether the class declared in this already-parsed source extends the
  * named identifier directly (e.g. `class ViroBox extends ViroBase<{}>`).
@@ -220,7 +287,7 @@ export function extractNamedType(
   source: string,
   filename: string,
   typeName: string,
-): { props: ExtractedProp[]; events: ExtractedEvent[] } | null {
+): ExtractedMembers | null {
   try {
     const sourceFile = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     let found: ts.TypeAliasDeclaration | ts.InterfaceDeclaration | null = null;
@@ -233,13 +300,14 @@ export function extractNamedType(
     if (!found) return null;
     const members = getMembers(found);
     if (members.length === 0) return null;
-    return splitPropsAndEvents(extractMembers(members, sourceFile));
+    const result = splitPropsAndEvents(extractMembers(members, sourceFile));
+    // ViroCommonProps is `Omit<ViewProps, "onClick"> & {...}`.
+    if (referencedTypeNames(found).names.includes('ViewProps')) mergeMembers(result, viewPropMembers());
+    return result;
   } catch {
     return null;
   }
 }
-
-// ─── Public entry point ──────────────────────────────────────────────────────
 
 /**
  * Extract props + events from a single component source file.
@@ -247,16 +315,14 @@ export function extractNamedType(
  *
  * `common`, when given, is merged into every class that `extends ViroBase`
  * (see extractNamedType's doc comment for why this needs special-casing
- * instead of just working through heritage resolution). A component's own
- * prop wins over a same-named common one; that only actually happens for a
- * handful of props ViroCommonProps/ViroObjectProps re-declare on themselves
- * (renderingOrder, visible, opacity, onCollision) — own-file wins there too,
- * arbitrarily but harmlessly, since the types agree.
+ * instead of just working through heritage resolution), and into a props
+ * type that names ViroCommonProps, ViroObjectProps or ViroBaseProps. A
+ * component's own prop wins over a same-named common one.
  */
 export function extractApi(
   source: string,
   filename: string,
-  common?: { props: ExtractedProp[]; events: ExtractedEvent[] },
+  common?: NamedApis,
 ): ExtractedApi | null {
   try {
     const basename = filename.replace(/\.(tsx|ts)$/i, '').split('/').pop() ?? filename;
@@ -266,26 +332,38 @@ export function extractApi(
     const isViroBaseSubclass = common ? classExtendsIdentifier(sourceFile, 'ViroBase') : false;
     if (!propsType && !isViroBaseSubclass) return null;
 
-    let props: ExtractedProp[] = [];
-    let events: ExtractedEvent[] = [];
+    const api: ExtractedMembers = { props: [], events: [] };
     let propsTypeName: string | undefined;
+    let open = false;
+    const named = new Set<string>();
 
     if (propsType) {
-      const members = getMembers(propsType.node);
-      const split = splitPropsAndEvents(extractMembers(members, sourceFile));
-      props = split.props;
-      events = split.events;
+      const split = splitPropsAndEvents(extractMembers(getMembers(propsType.node), sourceFile));
+      api.props = split.props;
+      api.events = split.events;
       propsTypeName = propsType.name;
+      const refs = referencedTypeNames(propsType.node);
+      open = refs.open;
+      for (const n of refs.names) {
+        if (n === 'ViroBaseProps') { named.add('ViroCommonProps'); named.add('ViroObjectProps'); }
+        else if (n === 'ViroCommonProps' || n === 'ViroObjectProps') named.add(n);
+        else if (n === 'ViewProps') mergeMembers(api, viewPropMembers());
+        else open = true;
+      }
     }
 
-    if (isViroBaseSubclass && common) {
-      const ownProps  = new Set(props.map(p => p.name));
-      const ownEvents = new Set(events.map(e => e.name));
-      for (const p of common.props)  if (!ownProps.has(p.name))   props.push(p);
-      for (const e of common.events) if (!ownEvents.has(e.name)) events.push(e);
+    if (isViroBaseSubclass) {
+      named.add('ViroCommonProps');
+      named.add('ViroObjectProps');
       propsTypeName = propsTypeName ? `${propsTypeName} & ViroBaseProps` : 'ViroBaseProps';
     }
+    for (const n of named) {
+      const members = common?.[n as keyof NamedApis];
+      if (members) mergeMembers(api, members);
+      else open = true;
+    }
 
+    const { props, events } = api;
     if (props.length === 0 && events.length === 0) return null;
 
     return {
@@ -293,6 +371,7 @@ export function extractApi(
       props_type:  propsTypeName,
       props,
       events,
+      ...(open ? { open: true } : {}),
     };
   } catch (e) {
     console.warn(`  ⚠ AST extraction failed for ${filename}: ${(e as Error).message}`);

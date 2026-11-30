@@ -17,7 +17,7 @@ import { fileURLToPath } from 'url';
 import { mkdirSync, existsSync } from 'fs';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
-import { extractApi, extractNamedType, type ExtractedProp, type ExtractedEvent } from './ast.js';
+import { extractApi, extractNamedType, type NamedApis } from './ast.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const KB_DIR  = join(__dirname, '..', 'knowledge');
@@ -59,16 +59,15 @@ async function exists(p: string): Promise<boolean> {
   try { await stat(p); return true; } catch { return false; }
 }
 
-interface CommonApi { props: ExtractedProp[]; events: ExtractedEvent[] }
-
 /**
  * ViroBaseProps (= ViroCommonProps & ViroObjectProps, from
  * components/AR/ViroCommonProps.ts) is what every `class X extends
  * ViroBase<T>` actually renders as its props, via ViroBase's own heritage
- * (`extends React.Component<ViroBaseProps & T>`) -- not via `interface`
- * inheritance, which is the only kind ast.ts's per-file extraction resolves
- * on its own. Resolved once, up front, and merged into every ViroBase
- * subclass's own extraction (see ast.ts's extractApi `common` parameter).
+ * (`extends React.Component<ViroBaseProps & T>`), and the two halves are
+ * also named directly by props types such as ViroButton's and
+ * ViroParticleEmitter's, which the per-file extraction cannot resolve on its
+ * own. Resolved once, up front, each half separately, and merged into the
+ * components that use it (see ast.ts's extractApi `common` parameter).
  * Without this, position/scale/rotation/materials/onClick/etc. -- declared
  * once here instead of on every component -- are invisible to
  * reactviro_validate_scene and reactviro_get_component_props for every
@@ -76,7 +75,7 @@ interface CommonApi { props: ExtractedProp[]; events: ExtractedEvent[] }
  * ViroNode: `extends ViroBase<{}>`) has no extracted API at all and is
  * reported as an unknown component.
  */
-async function resolveCommonApi(componentsRoot: string): Promise<CommonApi | null> {
+async function resolveCommonApi(componentsRoot: string): Promise<NamedApis | null> {
   const path = join(componentsRoot, 'AR', 'ViroCommonProps.ts');
   if (!(await exists(path))) {
     console.warn(`  ⚠ AR/ViroCommonProps.ts not found under ${componentsRoot} -- every component's schema will be missing its common props.`);
@@ -86,12 +85,7 @@ async function resolveCommonApi(componentsRoot: string): Promise<CommonApi | nul
   const common = extractNamedType(source, 'ViroCommonProps.ts', 'ViroCommonProps');
   const object = extractNamedType(source, 'ViroCommonProps.ts', 'ViroObjectProps');
   if (!common && !object) return null;
-  const props  = [...(common?.props ?? []),  ...(object?.props ?? [])];
-  const events = [...(common?.events ?? []), ...(object?.events ?? [])];
-  // Both types independently re-declare a few names (renderingOrder, visible,
-  // opacity, onCollision) -- dedupe rather than emit the same prop twice.
-  const dedupe = <T extends { name: string }>(xs: T[]): T[] => [...new Map(xs.map(x => [x.name, x])).values()];
-  return { props: dedupe(props), events: dedupe(events) };
+  return { ...(common ? { ViroCommonProps: common } : {}), ...(object ? { ViroObjectProps: object } : {}) };
 }
 
 async function walkDir(
@@ -100,7 +94,8 @@ async function walkDir(
   projectRoot: string,
   skipExtra: Set<string>,
   results: FileRow[],
-  commonApi: CommonApi | null,
+  commonApi: NamedApis | null,
+  openSchemas?: string[],
 ): Promise<void> {
   let items: string[];
   try { items = await readdir(dir); } catch { return; }
@@ -115,7 +110,7 @@ async function walkDir(
 
     if (info.isDirectory()) {
       if (config.globalSkipDirs.has(item) || skipExtra.has(item) || item.startsWith('.')) continue;
-      await walkDir(full, pkg, projectRoot, skipExtra, results, commonApi);
+      await walkDir(full, pkg, projectRoot, skipExtra, results, commonApi, openSchemas);
       continue;
     }
 
@@ -140,6 +135,7 @@ async function walkDir(
           if (api && (api.props.length > 0 || api.events.length > 0)) {
             props_json  = JSON.stringify(api.props);
             events_json = JSON.stringify(api.events);
+            if (api.open) openSchemas?.push(fileBase);
           }
         }
       }
@@ -211,7 +207,7 @@ function createDatabase(): Database.Database {
   return db;
 }
 
-function populateDatabase(db: Database.Database, files: FileRow[], docs: DocRow[]): void {
+function populateDatabase(db: Database.Database, files: FileRow[], docs: DocRow[], extraMeta: Record<string, string>): void {
   const insFile = db.prepare(`INSERT OR IGNORE INTO files (path, pkg, language, size, source, props_json, events_json) VALUES (@path, @pkg, @language, @size, @source, @props_json, @events_json)`);
   const insFts  = db.prepare(`INSERT INTO files_fts (rowid, path, source) VALUES (?, ?, ?)`);
   const insDoc  = db.prepare(`INSERT INTO docs (name, path, content) VALUES (@name, @path, @content)`);
@@ -232,6 +228,7 @@ function populateDatabase(db: Database.Database, files: FileRow[], docs: DocRow[
   insMeta.run('project', config.projectDir);
   insMeta.run('file_count', String(files.length));
   insMeta.run('doc_count', String(docs.length));
+  for (const [key, value] of Object.entries(extraMeta)) insMeta.run(key, value);
 }
 
 // ─── Embeddings ────────────────────────────────────────────────────────────────
@@ -334,6 +331,7 @@ async function main(): Promise<void> {
   }
 
   const files: FileRow[] = [];
+  const openSchemas: string[] = [];
 
   // Walk configured directories
   for (const walk of config.walks) {
@@ -345,10 +343,12 @@ async function main(): Promise<void> {
     // resolveCommonApi's doc comment.
     const commonApi = walk.label === 'components' ? await resolveCommonApi(dir) : null;
     if (walk.label === 'components' && commonApi) {
-      console.log(`   ✓ common props/events resolved: ${commonApi.props.length} props, ${commonApi.events.length} events`);
+      for (const [name, api] of Object.entries(commonApi)) {
+        console.log(`   ✓ ${name} resolved: ${api.props.length} props, ${api.events.length} events`);
+      }
     }
     const before = files.length;
-    await walkDir(dir, walk.label, config.projectDir, new Set(walk.skipDirs), files, commonApi);
+    await walkDir(dir, walk.label, config.projectDir, new Set(walk.skipDirs), files, commonApi, openSchemas);
     console.log(`   ✓ ${files.length - before} files`);
   }
 
@@ -386,6 +386,7 @@ async function main(): Promise<void> {
   const withApi = files.filter(f => f.props_json || f.events_json).length;
   console.log(`📊 AST extraction:`);
   console.log(`   components with extracted props/events: ${withApi}`);
+  console.log(`   open schemas (an unresolved type in the props): ${openSchemas.length ? openSchemas.join(', ') : 'none'}`);
 
   // Docs
   console.log('\n📄 Indexing docs...');
@@ -393,7 +394,10 @@ async function main(): Promise<void> {
   await indexDocs(docs);
 
   const db = createDatabase();
-  populateDatabase(db, files, docs);
+  // Read by reactviro_validate_scene, which skips the matching checks when a row is absent.
+  populateDatabase(db, files, docs, {
+    open_schemas: JSON.stringify(openSchemas),
+  });
   await embedFiles(db);
   db.close();
 

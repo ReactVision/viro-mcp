@@ -327,3 +327,84 @@ describe('scene tool argument schemas', () => {
     });
   });
 });
+
+// The checks behind an unplayable AR bowling scene: values of the wrong shape,
+// props from another renderer, and scenes that validate but do not behave.
+describe('validate_scene open schemas and web-only props', () => {
+  type Issue = { level: string; kind: string; prop?: string; line: number; message: string; suggestion?: string };
+  const prop = (name: string, type: string) => ({ name, type, optional: true });
+  const row = (name: string, props: { name: string; type: string; optional: boolean }[], events: string[] = []) => ({
+    path: `ViroWorkspace/viro/components/${name}.tsx`,
+    props_json: JSON.stringify(props),
+    events_json: JSON.stringify(events.map((e) => ({ name: e, signature: '() => void' }))),
+  });
+  const node = [prop('position', 'Viro3DPoint'), prop('rotation', 'ViroRotation'), prop('scale', 'ViroScale'), prop('physicsBody', 'ViroPhysicsBody'), prop('opacity', 'number')];
+  const rows = [
+    row('ViroBox', [...node, prop('width', 'number'), prop('height', 'number'), prop('length', 'number')], ['onClick']),
+    row('ViroSphere', [...node, prop('radius', 'number')], ['onClick']),
+    row('Viro3DObject', [...node, prop('source', 'any')]),
+    row('ViroText', [...node, prop('text', 'string'), prop('style', 'ViroTextStyle')]),
+    row('ViroNode', node),
+    row('ViroARPlaneSelector', [prop('alignment', '"Horizontal" | "HorizontalUpward" | "Vertical"')], ['onPlaneSelected']),
+    row('ViroARScene', node, ['onAnchorFound', 'onAnchorUpdated', 'onAnchorRemoved']),
+    row('ViroARSceneNavigator', [prop('initialScene', 'any'), prop('style', 'ViewProps["style"]')]),
+    row('ViroARSceneNavigator.web', [prop('initialScene', 'any'), prop('webRendererOptions', 'any')]),
+    row('ViroController', [prop('position', 'Viro3DPoint')]),
+  ];
+  const meta: Record<string, unknown> = {
+    open_schemas: ['ViroController'],
+    type_aliases: {
+      Viro3DPoint: { kind: 'tuple3' },
+      ViroRotation: { kind: 'tuple3' },
+      ViroScale: { kind: 'tuple3' },
+      ViroPhysicsBodyType: { kind: 'enum', values: ['Dynamic', 'Kinematic', 'Static'] },
+      ViroPhysicsBodyShapeType: { kind: 'enum', values: ['Box', 'Sphere', 'Compound'] },
+      ViroPhysicsBody: { kind: 'object', members: { type: 'ViroPhysicsBodyType', shape: 'ViroPhysicsBodyShape', mass: 'number', velocity: 'number[]' } },
+      ViroPhysicsBodyShape: { kind: 'object', members: { type: 'ViroPhysicsBodyShapeType', params: 'number[]' } },
+    },
+  };
+  const metaTable = {
+    prepare: () => ({ get: (key: string) => (key in meta ? { value: JSON.stringify(meta[key]) } : undefined) }),
+  };
+
+  const validator = (db: unknown) => {
+    let tool: { cfg: { inputSchema: z.ZodTypeAny }; handler: RegisteredTool['handler'] } | undefined;
+    const server = {
+      registerTool: (name: string, cfg: { inputSchema: z.ZodTypeAny }, handler: RegisteredTool['handler']) => {
+        if (name === 'reactviro_validate_scene') tool = { cfg, handler };
+      },
+    } as unknown as McpServer;
+    registerSceneTools(server, { listApi: () => rows, listFiles: () => ({ total: 0, rows: [] }), ...(db as object) } as unknown as StarterDb);
+    return async (tsx: string) => {
+      const r = await tool!.handler(tool!.cfg.inputSchema.parse({ tsx, platforms: [] }) as Record<string, unknown>);
+      return (r.structuredContent?.issues ?? []) as Issue[];
+    };
+  };
+  const validate = validator({ db: metaTable });
+  const kinds = (issues: Issue[]) => issues.map((i) => `${i.level} ${i.kind}${i.prop ? ` ${i.prop}` : ''}`);
+
+  it('warns about a prop only the web renderer reads, and only warns for an open schema', async () => {
+    const issues = await validate(`export default () => <>
+      <ViroARSceneNavigator initialScene={{}} webRendererOptions={{}} style={{ flex: 1 }} bogus={1} />
+      <ViroController position={[0, 0, 0]} onClick={() => {}} />
+    </>;`);
+    expect(kinds(issues)).toEqual([
+      'warning web_only_prop webRendererOptions',
+      'error unknown_prop bogus',
+      'warning unknown_prop onClick',
+    ]);
+  });
+
+  // develop can deploy before production's knowledge DB is rebuilt.
+  it('runs against an index built before the open schemas and web rows, and never throws', async () => {
+    const scene = `export default () => <ViroARScene>
+      <ViroBox scale="0.5" bogus={1} />
+      <ViroController onClick={() => {}} />
+      <ViroARPlaneSelector />
+    </ViroARScene>;`;
+    for (const db of [{}, { db: { prepare: () => { throw new Error('no such table: metadata'); } } }, { db: { prepare: () => ({ get: () => undefined }) } }]) {
+      const issues = await validator(db)(scene);
+      expect(kinds(issues)).toEqual(['error unknown_prop bogus', 'error unknown_prop onClick']);
+    }
+  });
+});
