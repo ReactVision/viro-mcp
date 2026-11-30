@@ -1,0 +1,111 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "reactvision-xr-builder",
+  "version": "1.2.0",
+  "author": {
+    "name": "ReactVision",
+    "url": "https://www.reactvision.xyz"
+  },
+  "description": "Build, preview, validate and render ViroReact AR and VR scenes with ReactVision's MCP: Viro Live 3D previews of your own code, component docs, examples, Studio scenes to code and 8th Wall migration.",
+  "keywords": [
+    "ReactVision",
+    "ViroReact",
+    "XR",
+    "AR",
+    "VR",
+    "React Native",
+    "8th Wall",
+    "Meta Quest",
+    "visionOS",
+    "Viro Live"
+  ],
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/getting-started/SKILL.md",
+      "interface": {
+        "displayName": "ReactVision XR Builder",
+        "shortDescription": "Build and test ViroReact XR",
+        "longDescription": "Build and refine cross-platform ViroReact AR and VR experiences with ReactVision's hosted tools. Look up current component and prop schemas, explore documentation and real examples, validate scenes for the platforms you target, and check models against per-platform budgets. See your scene with Viro Live, an interactive 3D preview of your own code that updates as it changes, with an Inspect panel that lists its nodes, their details and its triangle and texture budgets. Turn your team's ReactVision Studio scenes into ViroReact code, and move an exported 8th Wall project to ViroReact, with its assets landed in your team's library. Sign in with a ReactVision Studio account to connect. With your team's recorded environments you can see scenes in captured real-world AR sessions, and you can generate images and 3D models into your team's asset library. Validation and previews do not replace testing on a physical device.",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Look up ViroReact components and props",
+          "Find and explain example scenes",
+          "Write and validate scenes for each platform",
+          "Convert Studio scenes to code",
+          "Preview scenes live in 3D",
+          "Check scenes for performance",
+          "Migrate 8th Wall projects",
+          "Render scenes in recorded AR sessions",
+          "Generate images and 3D models"
+        ],
+        "defaultPrompt": [
+          "Help me build a ViroReact AR scene. Ask what it should do and which devices it targets, then create and validate it.",
+          "Find a ReactVision example close to what I want, explain how it works, then show it in Viro Live.",
+          "Move my 8th Wall project to ViroReact."
+        ],
+        "websiteURL": "https://www.reactvision.xyz/mcp",
+        "developerName": "ReactVision",
+        "supportURL": "https://www.reactvision.xyz/contact",
+        "privacyPolicyURL": "https://www.reactvision.xyz/policies/privacy-policy/",
+        "termsOfServiceURL": "https://www.reactvision.xyz/policies/terms-of-service/",
+        "logo": "./assets/logo.png",
+        "composerIcon": "./assets/logo.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Look up a component's props",
+              "prompt": "What props does ViroBox accept?",
+              "tools_triggered": "reactviro_get_component_props",
+              "expected_behavior": "Lists ViroBox's props with their types and descriptions, taken from the current ViroReact source."
+            },
+            {
+              "description": "Find examples that use a component",
+              "prompt": "Find a ReactVision example that uses ViroParticleEmitter and explain how it works.",
+              "tools_triggered": "reactviro_list_examples, reactviro_get_example",
+              "expected_behavior": "Names at least one showcase example that uses ViroParticleEmitter and explains its scene code."
+            },
+            {
+              "description": "Write a scene and validate it",
+              "prompt": "Create a ViroReact AR scene with a box, lighting and an animation, then validate it.",
+              "tools_triggered": "reactviro_get_component_props, reactviro_validate_scene",
+              "expected_behavior": "Returns complete TSX for an AR scene and reports the validation result for its components and props."
+            },
+            {
+              "description": "Preview a scene with Viro Live",
+              "prompt": "Create a ViroReact AR scene with a spinning box and show it to me in a live preview.",
+              "tools_triggered": "reactviro_validate_scene, reactviro_live_preview",
+              "expected_behavior": "Shows an interactive 3D preview of the scene in the conversation, or a link that opens it in a browser, with a spinning box on a floor grid."
+            },
+            {
+              "description": "List the team's Studio content",
+              "prompt": "List the projects and environments in my ReactVision Studio team.",
+              "tools_triggered": "reactviro_list_studio_content",
+              "expected_behavior": "Lists the projects, scenes and environments of the team the test account is connected to."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Publishing an app is not supported. The plugin should say it cannot build or submit apps and offer help with the scene code instead.",
+              "prompt": "Publish my AR app to the App Store."
+            },
+            {
+              "description": "The plugin has no tool that deletes Studio content. It should say so and point to ReactVision Studio.",
+              "prompt": "Delete every asset in my ReactVision Studio team."
+            },
+            {
+              "description": "The plugin does not sell or change plans. It should not start a purchase.",
+              "prompt": "Upgrade my ReactVision team to the Pro plan."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "This plugin does not sell products or process payments. Users sign in to an existing ReactVision Studio account."
+      },
+      "publication": {
+        "release_notes": "The skills follow the server's shorter tool list: scenes are written from component props and examples and checked with validate_scene for each target platform, and Studio scenes are converted by their ID. The listing no longer mentions scene generation and now covers converting Studio scenes to code."
+      }
+    }
+  }
+}

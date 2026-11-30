@@ -57,7 +57,7 @@ Config-file clients take the same URL:
 
 Full setup guide: <https://viro-community.readme.io/docs/viroreact-mcp-server>
 
-### Plugin for Claude, Cursor and Antigravity
+### Plugin for Claude, ChatGPT, Codex, Cursor and Antigravity
 
 The `reactvision-xr-builder` plugin in [`plugin/`](./plugin) connects the same server and adds skills that tell your agent how to use its tools for each task: getting started, project setup, Viro Live previews, performance reviews, ViroReact upgrades, crash debugging and 8th Wall migration.
 
@@ -74,6 +74,16 @@ In Claude on the web, Desktop or Cowork: Customize → Plugins → Add → Add m
 In Cursor: copy this repository's `plugin` folder to `~/.cursor/plugins/local/reactvision-xr-builder`, then restart Cursor or run Developer: Reload Window. On a Teams or Enterprise plan, an admin can instead add the repository as a team marketplace (Dashboard → Plugins & MCPs → Team Marketplaces → Add Marketplace → Import from Repo, paste `https://github.com/ReactVision/viro-mcp`); members then open Customize in the sidebar, find the `reactvision-xr-builder` plugin, select Install and choose a project or user scope.
 
 In Google Antigravity: clone this repository and run `agy plugin install ./viro-mcp/plugin`, or copy the `plugin` folder to `~/.gemini/config/plugins/reactvision-xr-builder` (all workspaces) or `.agents/plugins/reactvision-xr-builder` (one workspace).
+
+In ChatGPT and Codex: install [ReactVision XR Builder](https://chatgpt.com/plugins/plugin_asdk_app_6af5f39a383881918c111b771eb6afc3) from the plugin directory.
+
+#### Releasing the plugin
+
+Each host has its own manifest in `plugin/`: `.claude-plugin/`, `.cursor-plugin/`, `.antigravity-plugin/` (with `mcp_config.json`) and `.openai-plugin/` (ChatGPT and Codex). They share `skills/` and `assets/`. To release a version:
+
+1. Set the same `version` in all four manifests. `npm run plugin:check` (also run in CI) fails when their name, version, description or server URL differ.
+2. In `plugin/.openai-plugin/plugin.json`, update `extensions.com.openai.publication.release_notes`, and the review test cases if the tools they name changed.
+3. Run `npm run plugin:chatgpt` and upload `dist/plugins/reactvision-xr-builder-<version>-chatgpt.zip` at <https://platform.openai.com/plugins>. Claude, Cursor and Antigravity install from this repository, so they need no build.
 
 ## Features
 

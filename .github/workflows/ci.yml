@@ -23,6 +23,9 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
+      - name: Check the plugin manifests
+        run: npm run plugin:check
+
       - name: Build
         run: npm run build
 

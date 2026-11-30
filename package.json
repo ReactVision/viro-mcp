@@ -23,7 +23,9 @@
     "index": "tsx --env-file-if-exists=.env indexer/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "plugin:check": "node scripts/plugin.mjs check",
+    "plugin:chatgpt": "node scripts/plugin.mjs chatgpt"
   },
   "engines": {
     "node": ">=20.12"
