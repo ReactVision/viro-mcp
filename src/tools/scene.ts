@@ -81,6 +81,24 @@ function parseTsx(source: string): ts.SourceFile {
   return ts.createSourceFile('input.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 }
 
+/** Syntax errors only: no type check or module resolution, so unresolved imports and undeclared names pass. */
+function syntaxErrors(source: string): { line: number; column: number; message: string }[] {
+  // tsc drops a leading BOM when it reads a file; transpileModule does not, and a shebang after it fails.
+  const { diagnostics = [] } = ts.transpileModule(source.replace(/^﻿/, ''), {
+    fileName: 'input.tsx',
+    reportDiagnostics: true,
+    compilerOptions: { jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.Latest },
+  });
+  return diagnostics.flatMap((d) => {
+    if (!d.file || d.start === undefined) return [];
+    const lc = d.file.getLineAndCharacterOfPosition(d.start);
+    return [{ line: lc.line + 1, column: lc.character + 1, message: ts.flattenDiagnosticMessageText(d.messageText, '\n') }];
+  });
+}
+
+// Past the first few, parse errors are mostly the parser's recovery cascading from one mistake.
+const MAX_PARSE_ERRORS = 10;
+
 interface JsxUsage {
   tag:    string;
   line:   number;
@@ -395,6 +413,7 @@ Args:
       component?: string;
       prop?:     string;
       line:      number;
+      column?:   number;
       message:   string;
       suggestion?: string;
     }
@@ -405,6 +424,14 @@ Args:
     catch (e) {
       return { content: [{ type: 'text', text: `Parse error: ${(e as Error).message}` }] };
     }
+
+    // The checks below still run: the recovered tree drops what it cannot
+    // parse rather than inventing tags or props, so what they report was written.
+    const parseErrors = syntaxErrors(tsx);
+    for (const p of parseErrors.slice(0, MAX_PARSE_ERRORS)) {
+      issues.push({ level: 'error', kind: 'parse_error', line: p.line, column: p.column, message: p.message });
+    }
+    const unlistedParseErrors = Math.max(0, parseErrors.length - MAX_PARSE_ERRORS);
 
     const components = buildComponentIndex(db);
     // Build set of allowed prop names per component (incl. event names)
@@ -472,7 +499,11 @@ Args:
       for (const i of issues) {
         const icon = i.level === 'error' ? '❌' : '⚠';
         const sug = i.suggestion ? ` — ${i.suggestion}` : '';
-        lines.push(`- ${icon} **L${i.line}** [${i.kind}] ${i.message}${sug}`);
+        const loc = i.column !== undefined ? `${i.line}:${i.column}` : `${i.line}`;
+        lines.push(`- ${icon} **L${loc}** [${i.kind}] ${i.message}${sug}`);
+      }
+      if (unlistedParseErrors > 0) {
+        lines.push(`- ${unlistedParseErrors} more parse error${unlistedParseErrors !== 1 ? 's' : ''} not listed: fix the first ones and validate again.`);
       }
     }
 

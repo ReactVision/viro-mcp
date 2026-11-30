@@ -10,6 +10,8 @@ interface RegisteredTool {
   handler: (args: Record<string, unknown>) => Promise<{
     content: { type: string; text: string }[];
     structuredContent?: {
+      errors?: number;
+      issues?: { kind: string; line: number; column?: number; message: string }[];
       assets?: {
         local: { path: string; line: number; kind: string }[];
         remote: { uri: string; line: number }[];
@@ -273,6 +275,55 @@ describe('scene tool argument schemas', () => {
 
     it('still accepts a plain tsx string', () => {
       expect(schema().safeParse({ tsx: '<ViroBox />' }).success).toBe(true);
+    });
+  });
+
+  // createSourceFile never throws, so broken TSX used to come back with 0 errors.
+  describe('validate_scene parse errors', () => {
+    const run = async (tsx: string) => {
+      const { cfg, handler } = tool('reactviro_validate_scene');
+      return handler(cfg.inputSchema.parse({ tsx, platforms: [] }) as Record<string, unknown>);
+    };
+    const parseErrors = async (tsx: string) =>
+      (await run(tsx)).structuredContent?.issues?.filter((i) => i.kind === 'parse_error') ?? [];
+
+    it('reports an unclosed tag at its line', async () => {
+      const found = await parseErrors(
+        'export default () => (\n  <ViroARScene>\n    <ViroBox position={[0, 0, -1]} />\n);',
+      );
+      expect(found[0]).toMatchObject({ line: 2, column: 4 });
+      expect(found[0]!.message).toContain("'ViroARScene' has no corresponding closing tag");
+    });
+
+    it('reports a mismatched closing tag, first in the text report', async () => {
+      const r = await run('export default () => (\n  <ViroARScene>\n    <ViroNode>\n    </ViroBox>\n  </ViroARScene>\n);');
+      expect(r.structuredContent?.issues?.[0]).toMatchObject({ kind: 'parse_error', line: 4, column: 7 });
+      expect(r.content[0]!.text).toContain("**L4:7** [parse_error] Expected corresponding JSX closing tag for 'ViroNode'.");
+    });
+
+    it('reports a stray brace and counts it as an error', async () => {
+      const r = await run('export default () => {\n  return null;\n}}\n');
+      expect(r.structuredContent?.issues).toMatchObject([{ kind: 'parse_error', line: 3 }]);
+      expect(r.structuredContent?.errors).toBe(1);
+      expect(r.content[0]!.text).toContain('1 error');
+    });
+
+    it('lists at most ten and says how many it left out', async () => {
+      const r = await run(Array(15).fill('}').join('\n'));
+      expect(r.structuredContent?.issues).toHaveLength(10);
+      expect(r.structuredContent?.errors).toBe(10);
+      expect(r.content[0]!.text).toContain('5 more parse errors not listed');
+    });
+
+    it('reports none for valid scenes, including unresolved imports and undeclared names', async () => {
+      const scenes = [
+        "import { Thing } from './missing';\nexport default () => <ViroARScene><ViroBox onClick={undeclared} /><Thing /></ViroARScene>;",
+        "import { ViroARSceneNavigator } from '@reactvision/react-viro';\nexport default () => <ViroARSceneNavigator initialScene={{ scene: Scene }} />;",
+        'const ViroCard = () => <ViroBox />;\nexport default () => <><ViroCard /><ViroCylinder /></>;',
+        "export default () => <>\n  <Viro3DObject source={require('./res/robot.glb')} type=\"GLB\" />\n  <ViroImage source={{ uri: 'https://example.com/poster.png' }} />\n</>;",
+        '<ViroBox />',
+      ];
+      for (const tsx of scenes) expect(await parseErrors(tsx), tsx).toEqual([]);
     });
   });
 });
