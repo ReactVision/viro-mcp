@@ -1,6 +1,6 @@
 ---
 name: viro-live-preview
-description: Show a ViroReact scene in Viro Live, ReactVision's live 3D preview of the developer's own code, keep it in step with code changes, check changes yourself, and act on what the developer selects in it.
+description: Show a ViroReact scene in Viro Live, ReactVision's live 3D preview of the developer's own code, keep it in step with code changes, check changes yourself, avoid the common plane placement and physics mistakes, and act on what the developer selects in it.
 ---
 
 # Viro Live preview
@@ -36,9 +36,19 @@ Local models and images show as placeholders until the preview has the real file
 
 ## Check a change yourself
 
-- `reactviro_screenshot_live_preview` returns pictures of the preview's current code: from the starting camera, from a side of the content (`front`, `back`, `left`, `right`, `top`), or from a position you give. It is a fresh render, not the developer's open view. Use it when how the scene looks matters, not after every change.
-- `reactviro_interact_live_preview` taps, walks the camera and waits, then returns pictures, the camera at each, the scene's console output and errors. Use it to check what a scene does: `onClick`, placing content on a plane, proximity, animations. Take a screenshot step first to see where to tap.
-- Once the preview is open, hand it to the developer and stop. Do not open it in a browser or click through its scenes unless they ask.
+- `reactviro_screenshot_live_preview` returns pictures of the preview's current code: from the starting camera, from a side of the content (`front`, `back`, `left`, `right`, `top`), or from a position you give. It is a fresh render, not the developer's open view, and it returns the page's warnings and errors. Take one screenshot after the first open and after any change that affects what is drawn.
+- `reactviro_interact_live_preview` taps, walks the camera and waits, then returns pictures, the camera at each, the scene's console output and errors. Use it to check what a scene does: `onClick`, placing content on a plane, proximity, animations. For a game or anything with `onClick`, add one interact run with a tap. Take a screenshot step first to see where to tap.
+- Fix any warning or error those return before handing over, with `reactviro_update_live_preview`. A warning that something has no web implementation is the exception (see Errors and warnings).
+- If the picture shows nothing, an empty surface or a dot, say so rather than reporting success.
+- Hand the preview to the developer only after that one check. Do not open it in a browser or click through the developer's own view unless they ask.
+
+## AR and physics
+
+- `ViroARPlaneSelector` shows no planes unless the scene forwards `onAnchorFound`, `onAnchorUpdated` and `onAnchorRemoved` to its `handleAnchorFound`, `handleAnchorUpdated` and `handleAnchorRemoved` through a ref. Copy a plane example from `reactviro_list_examples` rather than writing it from the props.
+- Launch a body with its ref's `setVelocity` or `applyImpulse`. The `velocity` key in `physicsBody` is set again on every physics step, so the body ignores gravity and collisions.
+- A Dynamic body bounces off a Kinematic one as off a wall. Make anything meant to be knocked over Dynamic, with a mass and an explicit shape.
+- Give a static surface real thickness with `width`, `height` and `length` (2 cm minimum, 5 cm is safer), not `scale` on a unit box. A sphere slides off a scaled or thin box.
+- After a physics scene loads, run `reactviro_interact_live_preview` once with a `screenshot`, a `wait` of 3000 ms and another `screenshot`, and check that resting bodies have not moved between the two. Two separate screenshot calls each open a fresh page, so they show the same moment.
 
 ## The Inspect panel
 
@@ -47,7 +57,7 @@ Local models and images show as placeholders until the preview has the real file
 
 ## Errors and warnings
 
-The preview reports its runtime errors and warnings to you. Fix what they point at. A warning that a component or `dragType` has no web implementation describes the preview, not the device: say so rather than changing the code for it.
+The preview reports its runtime errors and warnings to you, though some hosts deliver them only with the developer's next message; the screenshot and interact results return them at once. Fix what they point at. A warning that a component or `dragType` has no web implementation describes the preview, not the device: say so rather than changing the code for it.
 
 ## Seeing it in a real space
 

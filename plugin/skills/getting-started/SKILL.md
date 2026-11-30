@@ -44,6 +44,7 @@ If a detail is unknown, offer a sensible default and keep moving. Do not ask the
 
 1. For new or unfamiliar work, call `reactviro_get_overview` and consult relevant indexed docs, component props, platform matrix, or examples. Prefer specific lookups over guessing.
 2. For new scenes, write the TSX yourself from the props `reactviro_get_component_props` returns and the closest showcase examples (`reactviro_list_examples`, then `reactviro_get_example`), then check it with `reactviro_validate_scene`.
+   For plane placement or physics, read the AR and physics section of the `viro-live-preview` skill first.
 3. Explain assumptions and preserve the user's existing architecture. Return complete, usable code or a focused patch and identify any assets or project wiring required.
 4. Do not claim the MCP edited the user's local project unless an available tool actually did so.
 
