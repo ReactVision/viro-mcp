@@ -20,7 +20,7 @@
 
 The ViroReact MCP server gives your coding agent structured, source-level knowledge of [ViroReact](https://github.com/ReactVision/viro) (`@reactvision/react-viro`), the most widely used open-source library for building AR and VR experiences with React Native. Think of it as a living guide to ViroReact, always current, that plugs straight into the tools you already use.
 
-Connect it to Claude, ChatGPT, Codex, Cursor or any other MCP client, and your agent can look up every component's props and events, find working example scenes, generate and validate scenes, check what runs on which platform, and diagnose errors against known issues. No hunting through docs, no guesswork.
+Connect it to Claude, ChatGPT, Codex, Cursor or any other MCP client, and your agent can look up every component's props and events, find working example scenes, validate the scenes it writes, check what runs on which platform, and diagnose errors against known issues. No hunting through docs, no guesswork.
 
 This repository holds the server's knowledge layer: the indexer and every read-only tool, which you can read, run locally and contribute to. You don't need it to use the server; connect to the hosted one below.
 
@@ -37,9 +37,9 @@ There is no API key. Add the URL as a remote (HTTP) MCP server, then click **Aut
 | Client                         | How                                                                                |
 | ------------------------------ | ---------------------------------------------------------------------------------- |
 | Claude (web, Desktop, Cowork)  | Settings → Connectors → Add custom connector → paste the URL                       |
-| Claude Code                    | `claude mcp add --transport http reactviro https://mcp.reactvision.xyz/viro`       |
+| Claude Code                    | `claude mcp add --transport http reactvision-viro https://mcp.reactvision.xyz/viro` |
 | ChatGPT                        | Add a custom app/connector with the URL and OAuth authentication                   |
-| Codex CLI                      | `codex mcp add reactviro --url https://mcp.reactvision.xyz/viro`                   |
+| Codex CLI                      | `codex mcp add reactvision-viro --url https://mcp.reactvision.xyz/viro`            |
 | Cursor, VS Code, others        | Add a remote/HTTP MCP server with the URL; the client opens the browser to sign in |
 
 Config-file clients take the same URL:
@@ -47,7 +47,7 @@ Config-file clients take the same URL:
 ```json
 {
   "mcpServers": {
-    "reactviro": {
+    "reactvision-viro": {
       "type": "http",
       "url": "https://mcp.reactvision.xyz/viro"
     }
@@ -55,7 +55,7 @@ Config-file clients take the same URL:
 }
 ```
 
-Full setup guide: <https://viro-community.readme.io/docs/viro-mcp-server>
+Full setup guide: <https://viro-community.readme.io/docs/viroreact-mcp-server>
 
 ### Claude plugin
 
@@ -64,9 +64,10 @@ The `reactvision-xr-builder` plugin in [`plugin/`](./plugin) connects the same s
 In Claude Code:
 
 ```
-/plugin marketplace add ReactVision/viro-mcp
-/plugin install reactvision-xr-builder@reactvision
+/plugin install reactvision-xr-builder --marketplace ReactVision/viro-mcp
 ```
+
+On Claude Code before 2.1.275, run `/plugin marketplace add ReactVision/viro-mcp`, then `/plugin install reactvision-xr-builder@reactvision`.
 
 In Claude on the web, Desktop or Cowork: Customize → Plugins → Add → Add marketplace, enter `ReactVision/viro-mcp`, then install ReactVision XR Builder. Its Connectors tab then asks you to connect the server and sign in.
 
@@ -102,7 +103,7 @@ The hosted server uses OAuth 2.1 ("Sign in with ReactVision"). A request without
 
 ## Running it locally
 
-Requires Node 22.
+Requires Node 20.12 or later.
 
 ```bash
 npm install

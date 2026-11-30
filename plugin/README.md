@@ -2,7 +2,7 @@
 
 A Claude plugin for building ViroReact AR and VR experiences with ReactVision's hosted MCP server. It connects Claude to `https://mcp.reactvision.xyz/viro` and adds skills that tell Claude how to use its tools for each kind of task.
 
-With it, Claude can look up ViroReact components and props from the current source, find and explain example scenes, generate and validate scenes, check platform support and model budgets, show your scene in Viro Live (an interactive 3D preview of your own code), render scenes in recorded AR sessions, generate images and 3D models into your team's library, and migrate 8th Wall projects.
+With it, Claude can look up ViroReact components and props from the current source, find and explain example scenes, validate the scenes it writes and check which platforms they run on, check model budgets, show your scene in Viro Live (an interactive 3D preview of your own code), render scenes in recorded AR sessions, generate images and 3D models into your team's library, and migrate 8th Wall projects.
 
 ## Install
 
