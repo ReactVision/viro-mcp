@@ -13,7 +13,7 @@
  *   - HOST      Bind address (default 127.0.0.1)
  *   - KB_URL    Where to download reactviro.db from when it is not on disk
  */
-import express, { type Request, type Response } from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -81,9 +81,17 @@ for (const path of ["/viro", "/mcp"]) {
   app.get(path, methodNotAllowed);
   app.delete(path, methodNotAllowed);
 }
+// Express 5's default handler logs the whole error, and a body-parser error
+// carries the raw request body.
+app.use((err: unknown, _req: Request, _res: Response, next: NextFunction) => {
+  if (err && typeof err === "object" && "body" in err) delete err.body;
+  next(err);
+});
 
 const PORT = Number(process.env["PORT"] ?? config.port);
 const HOST = process.env["HOST"] ?? "127.0.0.1";
-app.listen(PORT, HOST, () => {
+// Express 5 hands listen errors (EADDRINUSE) to this callback instead of throwing.
+app.listen(PORT, HOST, (err) => {
+  if (err) throw err;
   console.log(`${config.name} listening on http://${HOST}:${PORT}/viro`);
 });
