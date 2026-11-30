@@ -17,6 +17,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { config } from '../../config.js';
 import type { StarterDb, FileRowMeta } from '../db.js';
+import { knownTrapLines, trapsForComponent } from './diagnose.js';
 
 const P = config.toolPrefix;
 
@@ -260,9 +261,14 @@ Returns: full source with category + file path metadata.`,
     const componentName = baseNameNoExt(file.path);
     const category = getCategory(componentName);
     const header = `// ${componentName} — ${category}\n// ${file.path}  (${Math.round(file.size / 1024)} KB)\n\n`;
+    const traps = trapsForComponent(componentName);
+    const trapText = traps.length ? `\n${knownTrapLines(componentName).join('\n')}` : '';
     return {
-      content: [{ type: 'text', text: header + file.source }],
-      structuredContent: { name: componentName, category, path: file.path, size: file.size },
+      content: [{ type: 'text', text: header + file.source + trapText }],
+      structuredContent: {
+        name: componentName, category, path: file.path, size: file.size,
+        ...(traps.length ? { known_traps: traps.map((t) => ({ id: t.id, title: t.title })) } : {}),
+      },
     };
   });
 

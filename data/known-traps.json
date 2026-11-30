@@ -1,5 +1,5 @@
 {
-  "_comment": "Curated symptom -> cause -> fix knowledge for reactviro_diagnose_error. Each trap's `symptoms` are matched case-insensitively as substrings against the caller's error text — keep them short and distinctive (an exact fragment of a real message), not full sentences. Edit here to add a trap without touching code. Sourced from viro/CLAUDE.md's 'Known traps' section and bugs actually caught by reactviro_render_scene during development — add to this file whenever a new one is found the same way.",
+  "_comment": "Curated symptom -> cause -> fix knowledge for reactviro_diagnose_error. Each trap's `symptoms` are matched case-insensitively as substrings against the caller's error text. Keep them short and distinctive (an exact fragment of a real message, or a short phrase a developer would use to describe what they see), not full sentences. The optional `components` lists the components whose reactviro_get_component and reactviro_get_component_props output names the trap. Edit here to add a trap without touching code. Sourced from viro/CLAUDE.md's 'Known traps' section and bugs actually caught by reactviro_render_scene during development. Add to this file whenever a new one is found the same way.",
   "traps": [
     {
       "id": "onclick-prop-leak",
@@ -80,6 +80,33 @@
         "web"
       ],
       "source": "reactviro-mcp-server"
+    },
+    {
+      "id": "ar-plane-selector-needs-anchor-event-wiring",
+      "title": "ViroARPlaneSelector shows no planes unless the scene forwards its anchor events",
+      "symptoms": [
+        "PlaneSelector shows no",
+        "PlaneSelector not showing",
+        "PlaneSelector does not show",
+        "PlaneSelector doesn't show",
+        "PlaneSelector not detecting",
+        "no planes appear",
+        "planes never appear",
+        "no plane appears",
+        "nothing is placed",
+        "nothing gets placed",
+        "tap does not place"
+      ],
+      "explanation": "Since ViroReact 2.53.0, ViroARPlaneSelector no longer discovers planes by itself. It learns about a plane only when the parent ViroARScene forwards onAnchorFound, onAnchorUpdated and onAnchorRemoved to the selector's handleAnchorFound, handleAnchorUpdated and handleAnchorRemoved methods through a ref. Without that wiring its list of planes stays empty, so it draws no overlay even while ARKit or ARCore is detecting planes. The old usage with no ref and no anchor wiring no longer works. A plain ViroARPlane without anchorId is different: it still attaches itself to the first detected plane that meets its constraints.",
+      "fix": "Keep a ref to the selector and forward the three scene events: `const selectorRef = useRef<ViroARPlaneSelector>(null);` then `<ViroARScene anchorDetectionTypes={[\"PlanesHorizontal\", \"PlanesVertical\"]} onAnchorFound={(a) => selectorRef.current?.handleAnchorFound(a)} onAnchorUpdated={(a) => selectorRef.current?.handleAnchorUpdated(a)} onAnchorRemoved={(a) => a && selectorRef.current?.handleAnchorRemoved(a)}>` with `<ViroARPlaneSelector ref={selectorRef} alignment=\"Both\" ...>` inside it. If the scene sets anchorDetectionTypes, it must include the plane types the selector should see. If you do not need the tap-to-select overlay, a ViroARPlane without anchorId finds a plane by itself.",
+      "affects": [
+        "ios",
+        "android"
+      ],
+      "source": "viro CHANGELOG 2.53.0 (ViroARPlaneSelector, new architecture); components/AR/ViroARPlaneSelector.tsx (REQUIRED WIRING)",
+      "components": [
+        "ViroARPlaneSelector"
+      ]
     }
   ]
 }

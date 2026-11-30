@@ -14,6 +14,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { config } from '../../config.js';
 import type { StarterDb } from '../db.js';
+import { knownTrapLines, trapsForComponent } from './diagnose.js';
 
 const P = config.toolPrefix;
 
@@ -56,6 +57,68 @@ function findComponentByName(db: StarterDb, name: string): { path: string; props
   return null;
 }
 
+/** The doc comment right before the declaration of `name` in `source`, without its comment markers. */
+export function componentDocComment(source: string, name: string): string | null {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const decl = new RegExp(`^[ \\t]*(?:export[ \\t]+)?(?:default[ \\t]+)?(?:abstract[ \\t]+)?(?:class|function|const|let|var)[ \\t]+${escaped}\\b`, 'm')
+    .exec(source);
+  if (!decl) return null;
+  const before = source.slice(0, decl.index).trimEnd();
+  if (!before.endsWith('*/')) return null;
+  const start = before.lastIndexOf('/**');
+  if (start < 0) return null;
+  const body = before.slice(start + 3, -2);
+  if (body.includes('*/')) return null;
+  const lines = body.split('\n').map(l => l.replace(/^\s*\* ?/, '').trimEnd());
+  if (lines[0]?.trim() === '') lines.shift();
+  if (lines[0]?.trim() === name) lines.shift();
+  const text = lines.join('\n').trim();
+  return text || null;
+}
+
+const DOC_LINE_CAP = 15;
+const isRule = (line: string) => /^\s*[─━═=_-]{8,}\s*$/.test(line);
+
+/**
+ * The doc comment as shown above the props table. Sections are an ALL-CAPS
+ * heading between two rule lines; one whose heading says REQUIRED is kept
+ * whole, the rest share DOC_LINE_CAP lines.
+ */
+export function formatComponentDoc(doc: string): string {
+  const lines = doc.split('\n');
+  const required: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (isRule(line)) continue;
+    const heading = i > 0 && isRule(lines[i - 1]!) && i + 1 < lines.length && isRule(lines[i + 1]!);
+    if (heading && /\bREQUIRED\b/.test(line)) {
+      required.push(line.trim());
+      let j = i + 2;
+      for (; j < lines.length && !isRule(lines[j]!); j++) required.push(lines[j]!);
+      i = j - 1;
+      continue;
+    }
+    rest.push(line);
+  }
+  const trimBlank = (ls: string[]) => ls.join('\n').replace(/^\n+|\n+$/g, '');
+  let shown = rest.slice(0, DOC_LINE_CAP);
+  const cut = rest.slice(DOC_LINE_CAP).some(l => l.trim() !== '');
+  const firstRule = lines.findIndex(isRule);
+  const introLines = firstRule < 0 ? 0 : firstRule;
+  // End a cut at a paragraph break rather than mid-sentence.
+  const lastBreak = shown.map(l => l.trim()).lastIndexOf('');
+  if (cut && lastBreak > introLines) shown = shown.slice(0, lastBreak);
+  // The intro comes first, then the required block, then what else fits.
+  const parts = [
+    trimBlank(shown.slice(0, introLines)),
+    trimBlank(required),
+    trimBlank(shown.slice(introLines)),
+    cut ? `_The rest of this doc comment is in the source: ${P}_get_component._` : '',
+  ];
+  return parts.filter(Boolean).join('\n\n');
+}
+
 function suggestComponents(db: StarterDb, name: string, max = 8): string[] {
   const rows = db.listApi({ pkg: 'components' });
   const lower = name.toLowerCase();
@@ -92,15 +155,24 @@ Args:
     }
 
     const componentName = baseNameNoExt(found.path);
+    const file = db.getFile(found.path);
+    const rawDoc = file && file !== 'multiple' ? componentDocComment(file.source, componentName) : null;
+    const doc = rawDoc ? formatComponentDoc(rawDoc) : null;
+    const traps = trapsForComponent(componentName);
+    const payload = {
+      component: componentName, path: found.path, props: found.props, events: found.events,
+      ...(doc ? { doc } : {}),
+      ...(traps.length ? { known_traps: traps.map(t => ({ id: t.id, title: t.title })) } : {}),
+    };
 
     if (response_format === 'json') {
-      const payload = { component: componentName, path: found.path, props: found.props, events: found.events };
       return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }], structuredContent: payload };
     }
 
     const lines: string[] = [
       `# ${componentName} — Props\n`,
       `_Source: \`${found.path}\`_\n`,
+      ...(doc ? [`${doc}\n`] : []),
     ];
     if (found.props.length === 0) {
       lines.push(`_No non-event props extracted._`);
@@ -120,9 +192,10 @@ Args:
         lines.push(`- **${e.name}** — \`${e.signature.slice(0, 100)}\`${e.description ? ` — ${e.description.slice(0, 120)}` : ''}`);
       }
     }
+    lines.push(...knownTrapLines(componentName));
     return {
       content: [{ type: 'text', text: lines.join('\n') }],
-      structuredContent: { component: componentName, path: found.path, props: found.props, events: found.events },
+      structuredContent: payload,
     };
   });
 

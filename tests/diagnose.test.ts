@@ -6,7 +6,7 @@
  * directly rather than going through McpServer's tool registry.
  */
 import { describe, expect, it } from 'vitest';
-import { extractSearchTerms, loadTraps, matchTraps, respond } from '../src/tools/diagnose.js';
+import { extractSearchTerms, knownTrapLines, loadTraps, matchTraps, respond } from '../src/tools/diagnose.js';
 
 describe('loadTraps', () => {
   it('loads the curated known-traps.json', () => {
@@ -55,6 +55,30 @@ describe('matchTraps', () => {
 
   it('returns no matches for unrelated text', () => {
     expect(matchTraps('completely unrelated network timeout', traps)).toEqual([]);
+  });
+
+  it.each([
+    ['ar-plane-selector-needs-anchor-event-wiring', 'I tap the floor but no planes appear and nothing is placed.'],
+  ])('matches only %s for its error text', (id, errorText) => {
+    expect(matchTraps(errorText, traps).map((m) => m.trap.id)).toEqual([id]);
+  });
+});
+
+describe('knownTrapLines', () => {
+  it('lists the plane selector trap for ViroARPlaneSelector', () => {
+    const text = knownTrapLines('ViroARPlaneSelector').join('\n');
+    expect(text).toContain('## Known traps');
+    expect(text).toContain('`ar-plane-selector-needs-anchor-event-wiring`');
+    expect(text).toContain('handleAnchorFound');
+  });
+
+  it('gives no lines for a component with no trap', () => {
+    expect(knownTrapLines('ViroAmbientLight')).toEqual([]);
+  });
+
+  it('names components by their full Viro name', () => {
+    const named = loadTraps().flatMap((t) => t.components ?? []);
+    for (const c of named) expect(c).toMatch(/^Viro[A-Z0-9]\w*$/);
   });
 });
 

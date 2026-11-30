@@ -92,7 +92,7 @@ Every tool is prefixed `reactviro_`. The tools below are all in this repository;
 **Components and API**
 
 - `list_components`, `get_component`: the component catalog, with forgiving name lookup (`"Box"` finds `ViroBox`)
-- `get_component_props`, `list_props`: props and event signatures extracted from the TypeScript source, including JSDoc and `@since`
+- `get_component_props`, `list_props`: props and event signatures extracted from the TypeScript source, including JSDoc and `@since`. `get_component_props` and `get_component` also show a component's known traps, and `get_component_props` its doc comment, with any required setup in full
 - `get_platform_matrix`: what works on iOS, Android, Meta Quest and visionOS
 - `changelog_since`: what changed since a version. The lighting model, physics body type, animation easing and shader modifier catalogs are docs read with `get_docs`
 

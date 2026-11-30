@@ -17,7 +17,7 @@ import type { StarterDb } from '../db.js';
 
 const P = config.toolPrefix;
 
-interface KnownTrap {
+export interface KnownTrap {
   id: string;
   title: string;
   symptoms: string[];
@@ -25,6 +25,8 @@ interface KnownTrap {
   fix: string;
   affects: string[];
   source: string;
+  /** Components whose get_component and get_component_props list this trap. */
+  components?: string[];
 }
 
 interface KnownTrapsFile {
@@ -63,6 +65,21 @@ export function matchTraps(errorText: string, traps: KnownTrap[]): TrapMatch[] {
   // Most-matched-symptoms first — a trap matching 2 of its symptom strings
   // is a more specific hit than one matching only its most generic one.
   return matches.sort((a, b) => b.matchedSymptoms.length - a.matchedSymptoms.length);
+}
+
+export function trapsForComponent(component: string, traps: KnownTrap[] = loadTraps()): KnownTrap[] {
+  return traps.filter((t) => t.components?.includes(component));
+}
+
+/** A "Known traps" markdown section for a component, or no lines when it has none. */
+export function knownTrapLines(component: string, traps: KnownTrap[] = loadTraps()): string[] {
+  const matched = trapsForComponent(component, traps);
+  if (matched.length === 0) return [];
+  return [
+    `\n## Known traps\n`,
+    ...matched.map((t) => `- **${t.title}** (\`${t.id}\`). ${t.fix}`),
+    `\n_${P}_diagnose_error, given the error or what you see, returns a trap's cause._`,
+  ];
 }
 
 // Pull a handful of distinctive tokens out of a raw error/stack trace for the
