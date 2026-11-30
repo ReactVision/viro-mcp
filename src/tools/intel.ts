@@ -28,16 +28,23 @@ const SYMBOL_REQUIRED =
 function bridgeHints(symbol: string): { native_keyword: string; rationale: string }[] {
   const hints: { native_keyword: string; rationale: string }[] = [];
 
-  // Event props (onAnchorFound → ANCHOR_FOUND_EVENT / onAnchorFound)
+  // Most events cross the bridge as `on<Name>Viro`; a few newer ones keep their JS name.
   if (/^on[A-Z]/.test(symbol)) {
-    const evt = symbol.replace(/^on/, '');
+    const snake = symbol
+      .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+      .toUpperCase();
     hints.push({
-      native_keyword: evt.replace(/[A-Z]/g, m => '_' + m).slice(1).toUpperCase(),
-      rationale: `Event handler — look for ${evt.toUpperCase()}_EVENT constant in view managers.`,
+      native_keyword: `${symbol}Viro`,
+      rationale: `Event handler: the component passes it to the native view as \`${symbol}Viro\`, exported with RCT_EXPORT_VIEW_PROPERTY on iOS and named in ViroEvents on Android.`,
+    });
+    hints.push({
+      native_keyword: snake,
+      rationale: `Event handler: the Android constant in ViroEvents.java, usually \`${snake}\`.`,
     });
     hints.push({
       native_keyword: symbol,
-      rationale: `Event handler — also searchable verbatim in the JNI/RCT bridge.`,
+      rationale: 'Event handler: a few events (onUpdate, onPressIn and others) keep their JS name on the native side.',
     });
   }
 
