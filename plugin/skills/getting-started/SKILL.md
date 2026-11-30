@@ -1,6 +1,6 @@
 ---
 name: getting-started
-description: Start here. Connect to ReactVision, pick the skill that fits the task, and build, validate and render ViroReact XR scenes with the ReactVision MCP.
+description: Begin a ViroReact AR or VR task with ReactVision when no other skill clearly fits, or answer what ReactVision's MCP tools can do. Connects the server, routes to the skill for the task, and covers general scene work: docs, examples, validation and renders.
 ---
 
 # ReactVision XR Builder
