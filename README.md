@@ -57,9 +57,9 @@ Config-file clients take the same URL:
 
 Full setup guide: <https://viro-community.readme.io/docs/viroreact-mcp-server>
 
-### Claude plugin
+### Plugin for Claude, Cursor and Antigravity
 
-The `reactvision-xr-builder` plugin in [`plugin/`](./plugin) connects the same server and adds skills that tell Claude how to use its tools for each task: getting started, project setup, Viro Live previews, performance reviews, ViroReact upgrades, crash debugging and 8th Wall migration.
+The `reactvision-xr-builder` plugin in [`plugin/`](./plugin) connects the same server and adds skills that tell your agent how to use its tools for each task: getting started, project setup, Viro Live previews, performance reviews, ViroReact upgrades, crash debugging and 8th Wall migration.
 
 In Claude Code:
 
@@ -70,6 +70,10 @@ In Claude Code:
 On Claude Code before 2.1.275, run `/plugin marketplace add ReactVision/viro-mcp`, then `/plugin install reactvision-xr-builder@reactvision`.
 
 In Claude on the web, Desktop or Cowork: Customize → Plugins → Add → Add marketplace, enter `ReactVision/viro-mcp`, then install ReactVision XR Builder. Its Connectors tab then asks you to connect the server and sign in.
+
+In Cursor: copy this repository's `plugin` folder to `~/.cursor/plugins/local/reactvision-xr-builder`, then restart Cursor or run Developer: Reload Window. On a Teams or Enterprise plan, an admin can instead add the repository as a team marketplace (Dashboard → Plugins & MCPs → Team Marketplaces → Add Marketplace → Import from Repo, paste `https://github.com/ReactVision/viro-mcp`); members then open Customize in the sidebar, find the `reactvision-xr-builder` plugin, select Install and choose a project or user scope.
+
+In Google Antigravity: clone this repository and run `agy plugin install ./viro-mcp/plugin`, or copy the `plugin` folder to `~/.gemini/config/plugins/reactvision-xr-builder` (all workspaces) or `.agents/plugins/reactvision-xr-builder` (one workspace).
 
 ## Features
 

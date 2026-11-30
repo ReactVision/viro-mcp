@@ -1,8 +1,8 @@
 # ReactVision XR Builder
 
-A Claude plugin for building ViroReact AR and VR experiences with ReactVision's hosted MCP server. It connects Claude to `https://mcp.reactvision.xyz/viro` and adds skills that tell Claude how to use its tools for each kind of task.
+A plugin for Claude, Cursor and Google Antigravity for building ViroReact AR and VR experiences with ReactVision's hosted MCP server. It connects your agent to `https://mcp.reactvision.xyz/viro` and adds skills that tell it how to use its tools for each kind of task.
 
-With it, Claude can look up ViroReact components and props from the current source, find and explain example scenes, validate the scenes it writes and check which platforms they run on, check model budgets, show your scene in Viro Live (an interactive 3D preview of your own code), render scenes in recorded AR sessions, generate images and 3D models into your team's library, and migrate 8th Wall projects.
+With it, your agent can look up ViroReact components and props from the current source, find and explain example scenes, validate the scenes it writes and check which platforms they run on, check model budgets, show your scene in Viro Live (an interactive 3D preview of your own code), render scenes in recorded AR sessions, generate images and 3D models into your team's library, and migrate 8th Wall projects.
 
 ## Install
 
@@ -13,6 +13,10 @@ In Claude Code:
 ```
 
 On Claude Code before 2.1.275, run `/plugin marketplace add ReactVision/viro-mcp`, then `/plugin install reactvision-xr-builder@reactvision`. In Claude on the web, Desktop or Cowork: Customize → Plugins → Add → Add marketplace, enter `ReactVision/viro-mcp`, then install ReactVision XR Builder.
+
+In Cursor: copy this repository's `plugin` folder to `~/.cursor/plugins/local/reactvision-xr-builder`, then restart Cursor or run Developer: Reload Window. On a Teams or Enterprise plan, an admin can instead add the repository as a team marketplace (Dashboard → Plugins & MCPs → Team Marketplaces → Add Marketplace → Import from Repo, paste `https://github.com/ReactVision/viro-mcp`); members then open Customize in the sidebar, find the `reactvision-xr-builder` plugin, select Install and choose a project or user scope.
+
+In Google Antigravity: clone this repository and run `agy plugin install ./viro-mcp/plugin`, or copy the `plugin` folder to `~/.gemini/config/plugins/reactvision-xr-builder` (all workspaces) or `.agents/plugins/reactvision-xr-builder` (one workspace).
 
 ## Skills
 
@@ -34,7 +38,7 @@ Validation and previews do not replace testing on a physical device.
 
 ## Where your files go
 
-Where Claude can run shell commands, some tools return a `curl` command that uploads files from your machine instead of passing them through the chat:
+Where your agent can run shell commands, some tools return a `curl` command that uploads files from your machine instead of passing them through the chat:
 
 - Viro Live previews: your project folder and its local models, images and media go to `mcp.reactvision.xyz`, the server this plugin connects to.
 - 8th Wall migrations and code environment renders: the export zip or the code bundle goes to a signed upload link on ReactVision Studio's storage, which belongs to the same ReactVision account and team.
