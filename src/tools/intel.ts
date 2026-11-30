@@ -183,10 +183,10 @@ This tool does NOT call the native MCP — it returns search hints that you can 
 Args:
   - symbol: JS-side prop, event, or method (e.g. "onAnchorFound", "shaderModifiers", "physicsBody")
   - include_js_side (default true): Also include occurrences in the JS-side ViroReact corpus, to confirm where the prop is defined.`,
-    inputSchema: z.object({
-      symbol:          z.string({ required_error: SYMBOL_REQUIRED }).min(1, SYMBOL_REQUIRED),
+    inputSchema: z.strictObject({
+      symbol:          z.string({ error: (iss) => iss.input === undefined ? SYMBOL_REQUIRED : undefined }).min(1, SYMBOL_REQUIRED),
       include_js_side: z.boolean().default(true),
-    }).strict(`Unknown argument. ${P}_find_native_bridge takes \`symbol\` and optional \`include_js_side\`.`),
+    }, { error: (iss) => iss.code === 'unrecognized_keys' ? `Unknown argument. ${P}_find_native_bridge takes \`symbol\` and optional \`include_js_side\`.` : undefined }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ symbol, include_js_side }) => {
     const hints = bridgeHints(symbol);

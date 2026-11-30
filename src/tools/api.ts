@@ -77,10 +77,10 @@ This is the source of truth for what props each component accepts. Use it before
 Args:
   - name: Component name (e.g. "ViroBox", "Box", "ARScene")
   - response_format: "markdown" (default) | "json"`,
-    inputSchema: z.object({
+    inputSchema: z.strictObject({
       name:            z.string().min(1),
       response_format: z.enum(['markdown', 'json']).default('markdown'),
-    }).strict(`Unknown argument. ${P}_get_component_props takes \`name\`, one component. To browse components by category, use ${P}_list_components.`),
+    }, { error: (iss) => iss.code === 'unrecognized_keys' ? `Unknown argument. ${P}_get_component_props takes \`name\`, one component. To browse components by category, use ${P}_list_components.` : undefined }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ name, response_format }) => {
     const found = findComponentByName(db, name);

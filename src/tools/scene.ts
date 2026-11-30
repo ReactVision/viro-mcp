@@ -383,14 +383,10 @@ Input must be TSX source. To validate a Studio scene (JSON), convert it with ${P
 Args:
   - tsx: The scene source to validate. Pass the TSX text itself, not a file path.
   - platforms (optional, defaults to all): one of 'ios' | 'android' | 'quest' | 'visionos', or an array of them`,
-    inputSchema: z.object({
-      tsx: z.string({ required_error: TSX_REQUIRED }).min(1, TSX_REQUIRED),
-      // Two separate z.enum instances on purpose: reusing one makes
-      // zod-to-json-schema emit the array branch as a $ref back to the first,
-      // and an advertised $ref is the kind of indirection that makes a caller
-      // guess, which is the whole reason this union exists.
-      platforms: z.union([z.enum(PLATFORM_VALUES), z.array(z.enum(PLATFORM_VALUES))]).optional(),
-    }).strict(`Unknown argument. ${P}_validate_scene takes \`tsx\` and optional \`platforms\`. ${CANNOT_READ_FILES} To check one component, pass a one-line scene such as \`export default () => <ViroARImageMarker />;\` as \`tsx\`. To look up a feature by name, read ${P}_get_platform_matrix, which lists every feature row.`),
+    inputSchema: z.strictObject({
+      tsx: z.string({ error: (iss) => iss.input === undefined ? TSX_REQUIRED : undefined }).min(1, TSX_REQUIRED),
+      platforms: z.union([z.enum(PLATFORM_VALUES), z.array(z.enum(PLATFORM_VALUES)).max(10)]).optional(),
+    }, { error: (iss) => iss.code === 'unrecognized_keys' ? `Unknown argument. ${P}_validate_scene takes \`tsx\` and optional \`platforms\`. ${CANNOT_READ_FILES} To check one component, pass a one-line scene such as \`export default () => <ViroARImageMarker />;\` as \`tsx\`. To look up a feature by name, read ${P}_get_platform_matrix, which lists every feature row.` : undefined }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ tsx, platforms }) => {
     interface Issue {

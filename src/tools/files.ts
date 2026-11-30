@@ -33,13 +33,15 @@ export function sliceFileLines(
  * the rename it just accepted. The strict message names the bounds because the
  * common wrong guess is `offset`/`limit`, a count rather than a second bound.
  */
-export const GET_FILE_ARGS = z.object({
+export const GET_FILE_ARGS = z.strictObject({
   path:       z.string().min(1),
   start_line: z.coerce.number().int().min(1).optional(),
   end_line:   z.coerce.number().int().min(1).optional(),
-}).strict(
-  `Unknown argument. ${P}_get_file takes \`path\`, plus optional \`start_line\` and \`end_line\` (1-based, inclusive). To read N lines from a starting point, pass both bounds rather than a count.`,
-);
+}, {
+  error: (iss) => iss.code === 'unrecognized_keys'
+    ? `Unknown argument. ${P}_get_file takes \`path\`, plus optional \`start_line\` and \`end_line\` (1-based, inclusive). To read N lines from a starting point, pass both bounds rather than a count.`
+    : undefined,
+});
 
 export function registerFileTools(server: McpServer, db: StarterDb): void {
 
@@ -55,7 +57,7 @@ Args:
   - path (string, optional): Partial path filter
   - limit / offset: Pagination (default limit: 50)
   - response_format: "markdown" | "json"`,
-    inputSchema: z.object({
+    inputSchema: z.strictObject({
       pkg:             z.string().optional(),
       language:        z.string().optional(),
       path:            z.string().optional(),
@@ -65,7 +67,7 @@ Args:
       // No `pattern -> path` alias: the observed values were globs, and a glob
       // renamed into `path` matches nothing, so the error would become a
       // silent empty list.
-    }).strict(`Unknown argument. ${P}_list_files takes optional \`pkg\`, \`language\` and \`path\`, plus \`limit\`, \`offset\` and \`response_format\`. \`path\` matches a case-insensitive substring of the file path (e.g. \`ImageTarget\`), not a glob, so drop any \`*\`.`),
+    }, { error: (iss) => iss.code === 'unrecognized_keys' ? `Unknown argument. ${P}_list_files takes optional \`pkg\`, \`language\` and \`path\`, plus \`limit\`, \`offset\` and \`response_format\`. \`path\` matches a case-insensitive substring of the file path (e.g. \`ImageTarget\`), not a glob, so drop any \`*\`.` : undefined }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ pkg, language, path, limit, offset, response_format }) => {
     const { total, rows } = db.listFiles({ pkg, language, path, limit, offset });

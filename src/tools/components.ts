@@ -274,12 +274,12 @@ Returns: full source with category + file path metadata.`,
 Args:
   - platform (optional): Filter to one of "ios" | "android" | "quest" | "visionos". Omit to see the full matrix.
   - response_format: "markdown" (default) | "json"`,
-    inputSchema: z.object({
+    inputSchema: z.strictObject({
       platform:        z.enum(['ios', 'android', 'quest', 'visionos']).optional(),
       response_format: z.enum(['markdown', 'json']).default('markdown'),
       // `features` and a plural `platforms` were the observed guesses. Neither
       // is a rename: there is no per-feature filter, and `platform` is single.
-    }).strict(`Unknown argument. ${P}_get_platform_matrix takes only an optional \`platform\` (one of ios, android, quest, visionos) and \`response_format\`. It has no per-feature or per-component filter: omit \`platform\` to get every feature row on every platform. To check the components a scene uses, call ${P}_validate_scene with the scene as \`tsx\`.`),
+    }, { error: (iss) => iss.code === 'unrecognized_keys' ? `Unknown argument. ${P}_get_platform_matrix takes only an optional \`platform\` (one of ios, android, quest, visionos) and \`response_format\`. It has no per-feature or per-component filter: omit \`platform\` to get every feature row on every platform. To check the components a scene uses, call ${P}_validate_scene with the scene as \`tsx\`.` : undefined }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ platform, response_format }) => {
     const matrix = loadPlatformMatrix();
