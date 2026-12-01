@@ -289,6 +289,9 @@ interface ComponentApi {
  * the row existed has none, and a test stub has no `db` at all, so the checks
  * that need it are skipped.
  */
+const STALE_INDEX_NOTE =
+  "This server's knowledge index was built before value checks were added: wrong literal values (a string scale, a 2-element position, an unknown physicsBody type) are not reported, and a prop a component takes from ViewProps, ViroCommonProps or ViroObjectProps may be reported as unknown.";
+
 function readIndexMeta<T>(db: StarterDb, key: string): T | null {
   try {
     const row = db.db?.prepare<[string], { value: string }>('SELECT value FROM metadata WHERE key = ?').get(key);
@@ -854,6 +857,7 @@ Args:
 
     const errors   = issues.filter(i => i.level === 'error').length;
     const warnings = issues.filter(i => i.level === 'warning').length;
+    const indexNote = readIndexMeta(db, 'type_aliases') === null ? STALE_INDEX_NOTE : undefined;
 
     const lines: string[] = [`# Scene validation — ${errors} error${errors !== 1 ? 's' : ''}, ${warnings} warning${warnings !== 1 ? 's' : ''}\n`];
     if (issues.length === 0) {
@@ -869,6 +873,8 @@ Args:
         lines.push(`- ${unlistedParseErrors} more parse error${unlistedParseErrors !== 1 ? 's' : ''} not listed: fix the first ones and validate again.`);
       }
     }
+
+    if (indexNote) lines.push(`\n_Note: ${indexNote}_`);
 
     const support = checkPlatformSupport(source, platforms);
     if (support) {
@@ -905,6 +911,7 @@ Args:
       content: [{ type: 'text', text: lines.join('\n') }],
       structuredContent: {
         errors, warnings, issues, assets,
+        ...(indexNote ? { index_note: indexNote } : {}),
         ...(support ? { platform_support: { features_used: support.features_used, reports: support.reports } } : {}),
       },
     };

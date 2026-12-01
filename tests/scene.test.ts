@@ -11,6 +11,7 @@ interface RegisteredTool {
     content: { type: string; text: string }[];
     structuredContent?: {
       errors?: number;
+      index_note?: string;
       issues?: { kind: string; line: number; column?: number; message: string }[];
       assets?: {
         local: { path: string; line: number; kind: string }[];
@@ -375,10 +376,8 @@ describe('validate_scene value and structure checks', () => {
       },
     } as unknown as McpServer;
     registerSceneTools(server, { listApi: () => rows, listFiles: () => ({ total: 0, rows: [] }), ...(db as object) } as unknown as StarterDb);
-    return async (tsx: string) => {
-      const r = await tool!.handler(tool!.cfg.inputSchema.parse({ tsx, platforms: [] }) as Record<string, unknown>);
-      return (r.structuredContent?.issues ?? []) as Issue[];
-    };
+    const run = (tsx: string) => tool!.handler(tool!.cfg.inputSchema.parse({ tsx, platforms: [] }) as Record<string, unknown>);
+    return Object.assign(async (tsx: string) => ((await run(tsx)).structuredContent?.issues ?? []) as Issue[], { run });
   };
   const validate = validator({ db: metaTable });
   const kinds = (issues: Issue[]) => issues.map((i) => `${i.level} ${i.kind}${i.prop ? ` ${i.prop}` : ''}`);
@@ -526,8 +525,10 @@ describe('validate_scene value and structure checks', () => {
       <ViroARPlaneSelector />
     </ViroARScene>;`;
     for (const db of [{}, { db: { prepare: () => { throw new Error('no such table: metadata'); } } }, { db: { prepare: () => ({ get: () => undefined }) } }]) {
-      const issues = await validator(db)(scene);
-      expect(kinds(issues)).toEqual(['error unknown_prop bogus', 'error unknown_prop onClick', 'warning unwired_plane_selector']);
+      const r = await validator(db).run(scene);
+      expect(kinds(r.structuredContent?.issues as Issue[])).toEqual(['error unknown_prop bogus', 'error unknown_prop onClick', 'warning unwired_plane_selector']);
+      expect(r.structuredContent?.index_note).toContain('built before value checks were added');
     }
+    expect((await validate.run('export default () => <ViroBox />;')).structuredContent?.index_note).toBeUndefined();
   });
 });
