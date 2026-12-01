@@ -529,7 +529,7 @@ function structureWarnings(source: ts.SourceFile, tsx: string, consts: Map<strin
         issues.push({
           kind: 'text_too_small', component: u.tag, prop: 'scale', line: scaleAttr.line,
           message: `<ViroText> fontSize ${fmt(fontSize)} at scale ${fmt(sy)} draws glyphs about ${mm} mm tall (fontSize x 1 cm x scale[1]), too small to read.`,
-          suggestion: 'A label is about 3 to 10 cm tall, e.g. fontSize 18 to 30 at scale 0.2 to 0.4, with width and height in metres sized to fit the text.',
+          suggestion: 'A label is about 3 to 10 cm tall, e.g. fontSize 40 to 60 at scale 0.1 to 0.2, with width and height given before scale. Each glyph is drawn at fontSize pixels, so a small fontSize looks blurry however it is scaled.',
         });
       }
     }

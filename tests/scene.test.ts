@@ -483,7 +483,7 @@ describe('validate_scene value and structure checks', () => {
       </ViroARScene>;`);
     expect(issues.map((i) => `${i.kind} L${i.line}`)).toEqual(['text_too_small L4', 'text_too_small L5', 'text_too_small L6']);
     expect(issues[0]!.message).toContain('about 3.8 mm tall');
-    expect(issues[0]!.suggestion).toContain('fontSize 18 to 30 at scale 0.2 to 0.4');
+    expect(issues[0]!.suggestion).toContain('fontSize 40 to 60 at scale 0.1 to 0.2');
     expect(issues.map((i) => `${i.message} ${i.suggestion}`).join(' ')).not.toMatch(/scale at 1/);
   });
 
