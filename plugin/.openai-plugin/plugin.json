@@ -104,7 +104,7 @@
         "commerce_description": "This plugin does not sell products or process payments. Users sign in to an existing ReactVision Studio account."
       },
       "publication": {
-        "release_notes": "The skills follow the server's shorter tool list: scenes are written from component props and examples and checked with validate_scene for each target platform, and Studio scenes are converted by their ID. The listing no longer mentions scene generation and now covers converting Studio scenes to code."
+        "release_notes": "The Viro Live skill checks a preview once before handing it over, with a screenshot and, for a playable scene, one run with a tap. It now covers wiring a plane selector, launching physics bodies and giving surfaces real thickness. Local assets and code bundles are uploaded with a command written out in the skills, not one returned by the server."
       }
     }
   }
