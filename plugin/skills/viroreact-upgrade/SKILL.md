@@ -7,6 +7,13 @@ description: Upgrade a project to a newer ViroReact (@reactvision/react-viro) re
 
 Use this when the developer wants to move to a newer `@reactvision/react-viro`, or asks what changed since their version.
 
+## If the ReactVision tools are missing
+
+This skill works through the `reactvision-viro` MCP server at `https://mcp.reactvision.xyz/viro`. If no `reactviro_*` tool is available, it is not connected or not signed in: say so, ask the developer to connect it, and do not answer from memory in its place.
+
+- Installed with the ReactVision XR Builder plugin: the server is already added and needs only the sign-in (`/mcp` in Claude Code, the plugin's Connectors tab in Claude and ChatGPT).
+- Installed as a skill alone: the developer adds the server. In Claude Code, `claude mcp add --transport http reactvision-viro https://mcp.reactvision.xyz/viro`, then `/mcp` to sign in. In Codex, `codex mcp add reactvision-viro --url https://mcp.reactvision.xyz/viro`, then `codex mcp login reactvision-viro`. In any other client, add that URL as a remote (HTTP) MCP server; https://github.com/ReactVision/viro-mcp#connect lists the steps for each. Signing in needs a free ReactVision Studio account and no API key.
+
 ## Find where they are
 
 1. Read `@reactvision/react-viro` from the project's `package.json` (and the lockfile for the exact version), along with `react-native`, `expo` if present, and any `@reactvision/*` packages.

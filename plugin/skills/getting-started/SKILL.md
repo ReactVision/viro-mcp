@@ -9,6 +9,11 @@ Use the `reactvision-viro` MCP server as the current source of truth for ViroRea
 
 ## Connect first
 
+The server is `reactvision-viro` at `https://mcp.reactvision.xyz/viro`. If no `reactviro_*` tool is available, it is not connected or not signed in: say so, ask the developer to connect it, and do not answer from memory in its place.
+
+- Installed with the ReactVision XR Builder plugin: the server is already added and needs only the sign-in (`/mcp` in Claude Code, the plugin's Connectors tab in Claude and ChatGPT).
+- Installed as a skill alone: the developer adds the server. In Claude Code, `claude mcp add --transport http reactvision-viro https://mcp.reactvision.xyz/viro`, then `/mcp` to sign in. In Codex, `codex mcp add reactvision-viro --url https://mcp.reactvision.xyz/viro`, then `codex mcp login reactvision-viro`. In any other client, add that URL as a remote (HTTP) MCP server; https://github.com/ReactVision/viro-mcp#connect lists the steps for each.
+
 The hosted MCP requires a ReactVision Studio account. The user signs in and chooses a Studio team to attribute usage. Direct them to https://studio.reactvision.xyz/auth/register if they need an account, and explain that tool calls use the AI budget of the team they chose: lookups use little, Viro Live previews more, and image and 3D model generation the most. Environment renders are billed to the team separately, as compute time. `reactviro_get_usage` shows how much of the budget is used and is always available. Never request or store their password or access token in chat or package files.
 
 ## Other skills
