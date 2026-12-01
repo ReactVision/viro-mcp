@@ -104,7 +104,7 @@
         "commerce_description": "This plugin does not sell products or process payments. Users sign in to an existing ReactVision Studio account."
       },
       "publication": {
-        "release_notes": "The Viro Live skill checks a preview once before handing it over, with a screenshot and, for a playable scene, one run with a tap. It now covers wiring a plane selector, launching physics bodies and giving surfaces real thickness. Local assets and code bundles are uploaded with a command written out in the skills, not one returned by the server."
+        "release_notes": "A new spatial anchors skill helps choose between plane, image, cloud, geospatial and VPS anchors and co-location, and names the docs and examples to read for each. Every skill now says how to connect the ReactVision server when its tools are not available. The getting-started skill's description is now valid YAML, so tools that parse it strictly no longer skip the skill."
       }
     }
   }
