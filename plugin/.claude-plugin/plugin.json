@@ -14,7 +14,7 @@
   "supportUrl": "https://www.reactvision.xyz/contact",
   "privacyPolicyUrl": "https://www.reactvision.xyz/policies/privacy-policy/",
   "termsOfServiceUrl": "https://www.reactvision.xyz/policies/terms-of-service/",
-  "icon": "./assets/logo.png",
+  "icon": "./.claude-plugin/icon.png",
   "license": "Elastic-2.0",
   "mcpServers": {
     "reactvision-viro": {
