@@ -655,6 +655,10 @@ interface PlatformReport {
   unsupported: { feature: string; reasons: { reason: string; line: number }[]; notes: string }[];
 }
 
+// A row's notes describe where the feature works, so a platform that lacks it gets them only when they name that platform.
+const PLATFORM_NAMES: Record<string, RegExp> = { ios: /\biOS\b|ARKit/, android: /Android|ARCore/, quest: /Quest/, visionos: /visionOS/ };
+const notesAbout = (notes: string, platform: string) => (PLATFORM_NAMES[platform]?.test(notes) ? notes : '');
+
 /** Matrix features the scene's components and props touch, and which targets lack them. Null when the matrix is missing. */
 function checkPlatformSupport(
   source: ts.SourceFile,
@@ -697,7 +701,7 @@ function checkPlatformSupport(
     const unsupported: PlatformReport['unsupported'] = [];
     for (const [feat, reasons] of featuresUsed) {
       const row = matrix.features.find(x => x.feature === feat);
-      if (row && !row.support[p]) unsupported.push({ feature: feat, reasons, notes: row.notes });
+      if (row && !row.support[p]) unsupported.push({ feature: feat, reasons, notes: notesAbout(row.notes, p) });
     }
     return { platform: p, unsupported };
   });
