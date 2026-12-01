@@ -266,7 +266,7 @@ Returns: full source with category + file path metadata.`,
     return {
       content: [{ type: 'text', text: header + file.source + trapText }],
       structuredContent: {
-        name: componentName, category, path: file.path, size: file.size,
+        name: componentName, category, path: file.path, size: file.size, source: file.source,
         ...(traps.length ? { known_traps: traps.map((t) => ({ id: t.id, title: t.title })) } : {}),
       },
     };
