@@ -29,6 +29,7 @@ In Google Antigravity: clone this repository and run `agy plugin install ./viro-
 | `viroreact-upgrade` | Moving to a newer ViroReact release |
 | `native-crash-debugging` | Crashes and runtime errors on a device |
 | `eighthwall-migration` | Moving an 8th Wall project to ViroReact |
+| `spatial-anchors` | Content fixed to a surface, an image, a place or a GPS position, kept across sessions or shared between devices |
 
 ## Connect
 

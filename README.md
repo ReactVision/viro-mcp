@@ -59,7 +59,7 @@ Full setup guide: <https://viro-community.readme.io/docs/viroreact-mcp-server>
 
 ### Plugin for Claude, ChatGPT, Codex, Cursor and Antigravity
 
-The `reactvision-xr-builder` plugin in [`plugin/`](./plugin) connects the same server and adds skills that tell your agent how to use its tools for each task: getting started, project setup, Viro Live previews, performance reviews, ViroReact upgrades, crash debugging and 8th Wall migration.
+The `reactvision-xr-builder` plugin in [`plugin/`](./plugin) connects the same server and adds skills that tell your agent how to use its tools for each task: getting started, project setup, Viro Live previews, performance reviews, ViroReact upgrades, crash debugging, 8th Wall migration and spatial anchors.
 
 In Claude Code:
 

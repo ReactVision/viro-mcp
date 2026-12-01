@@ -26,6 +26,7 @@ Follow the matching skill when the task is one of these:
 - `viroreact-upgrade`: moving to a newer ViroReact release.
 - `native-crash-debugging`: crashes and runtime errors on a device.
 - `eighthwall-migration`: moving an 8th Wall project to ViroReact.
+- `spatial-anchors`: content fixed to a surface, an image, a place or a GPS position, kept across sessions or shared between devices.
 
 ## Start by understanding the goal
 
