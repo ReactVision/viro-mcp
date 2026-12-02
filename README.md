@@ -77,6 +77,16 @@ In Google Antigravity: clone this repository and run `agy plugin install ./viro-
 
 In ChatGPT and Codex: install [ReactVision XR Builder](https://chatgpt.com/plugins/plugin_asdk_app_6af5f39a383881918c111b771eb6afc3) from the plugin directory.
 
+#### Skills only
+
+In any other agent the [skills CLI](https://github.com/vercel-labs/skills) supports, install the skills without the plugin:
+
+```
+npx skills add ReactVision/viro-mcp
+```
+
+Add `--skill <name>` to install one skill. This copies the skills only, so connect the server as in [Connect](#connect); each skill also tells your agent how.
+
 #### Releasing the plugin
 
 Each host has its own manifest in `plugin/`: `.claude-plugin/`, `.cursor-plugin/`, `.antigravity-plugin/` (with `mcp_config.json`) and `.openai-plugin/` (ChatGPT and Codex). They share `skills/` and `assets/`. To release a version:

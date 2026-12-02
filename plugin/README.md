@@ -18,6 +18,14 @@ In Cursor: copy this repository's `plugin` folder to `~/.cursor/plugins/local/re
 
 In Google Antigravity: clone this repository and run `agy plugin install ./viro-mcp/plugin`, or copy the `plugin` folder to `~/.gemini/config/plugins/reactvision-xr-builder` (all workspaces) or `.agents/plugins/reactvision-xr-builder` (one workspace).
 
+In any other agent the [skills CLI](https://github.com/vercel-labs/skills) supports, install the skills without the plugin:
+
+```
+npx skills add ReactVision/viro-mcp
+```
+
+Add `--skill <name>` to install one skill. This copies the skills only, so add `https://mcp.reactvision.xyz/viro` to your agent as a remote MCP server yourself; each skill also tells your agent how.
+
 ## Skills
 
 | Skill | Use it for |
