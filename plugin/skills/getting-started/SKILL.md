@@ -7,12 +7,37 @@ description: "Begin a ViroReact AR or VR task with ReactVision when no other ski
 
 Use the `reactvision-viro` MCP server as the current source of truth for ViroReact APIs, supported platforms, examples, validation, and rendering. Do not invent component names, props, platform support, test outcomes, or MCP capabilities.
 
+## If you were given this file as a link
+
+A developer may paste a prompt that points you at this file's URL before anything is installed. You are then reading a document, not an installed skill: the tools and the other skills it names may not exist yet.
+
+1. **Check first.** Look for a `reactviro_*` tool, and for a server named `reactvision-viro` in the client's MCP list (`claude mcp list`, `codex mcp list`, `.cursor/mcp.json`; where you cannot look, ask the developer).
+   - A tool is available: setup is done. Say so and go to "Start by understanding the goal".
+   - The server is listed but there is no tool: do not add it again and do not repeat step 2. Go to step 5.
+   - Neither: go to step 2.
+2. **Ask before changing anything.** Say what you will set up and wait for an answer to each part:
+   - Adding the ReactVision MCP server. It needs a free ReactVision Studio account, and its tool calls use the AI budget of the Studio team the developer picks when signing in.
+   - With a shell only: copying ReactVision's skills into this project with the command in step 4.
+3. **Add the server**, if they agreed.
+   - Claude Code or the Codex CLI: run the add command from "Connect first" yourself. In Claude Code it covers this project only; `--scope user` covers every project.
+   - Cursor: merge `"reactvision-viro": { "url": "https://mcp.reactvision.xyz/viro" }` into `mcpServers` in `.cursor/mcp.json`, keeping what is there. The developer then turns the server on in Cursor's MCP settings.
+   - Another client with an MCP config file: use the entry at https://github.com/ReactVision/viro-mcp#connect.
+   - No shell (Claude on the web or desktop, the ChatGPT or Codex app): you cannot add it. Send the developer to the connector at https://claude.ai/directory/reactvision-viroreact-mcp for Claude, or to the ReactVision XR Builder plugin at https://chatgpt.com/plugins/plugin_asdk_app_6af5f39a383881918c111b771eb6afc3 for ChatGPT and Codex, which also brings the skills.
+4. **Copy the skills**, if they agreed: `npx skills add ReactVision/viro-mcp --skill '*' -y`, then tell them the folder it reports. The client may load them only in a new session. Until then, read a skill named below from this file's URL, with `getting-started` in the URL replaced by the skill's name.
+5. **Hand over the sign-in.** It happens in the developer's browser, and you never run it or ask for a password or token: `/mcp` in Claude Code, `codex mcp login reactvision-viro` typed in their own terminal for Codex, the client's MCP or connector settings elsewhere. If they already signed in, ask them to check the server's status there instead. Wait until they say it is done.
+6. **Check for a `reactviro_*` tool again.**
+   - There is one: say that setup is done and go to "Start by understanding the goal".
+   - There is none, and you added the server in this session: many clients load a new server only when a session starts. Ask the developer to start a new session and paste the same prompt again, then stop.
+   - There is none, and the server was already listed in step 1: a new session did not help. Report what the client shows for `reactvision-viro`, point the developer to https://www.reactvision.xyz/contact, and stop.
+
+   In neither case answer ViroReact questions from memory.
+
 ## Connect first
 
 The server is `reactvision-viro` at `https://mcp.reactvision.xyz/viro`. If no `reactviro_*` tool is available, it is not connected or not signed in: say so, ask the developer to connect it, and do not answer from memory in its place.
 
 - Installed with the ReactVision XR Builder plugin: the server is already added and needs only the sign-in (`/mcp` in Claude Code, the plugin's Connectors tab in Claude and ChatGPT).
-- Installed as a skill alone: the developer adds the server. In Claude Code, `claude mcp add --transport http reactvision-viro https://mcp.reactvision.xyz/viro`, then `/mcp` to sign in. In Codex, `codex mcp add reactvision-viro --url https://mcp.reactvision.xyz/viro`, then `codex mcp login reactvision-viro`. In any other client, add that URL as a remote (HTTP) MCP server; https://github.com/ReactVision/viro-mcp#connect lists the steps for each.
+- Not installed with the plugin: the server has to be added. In Claude Code, `claude mcp add --transport http reactvision-viro https://mcp.reactvision.xyz/viro`, then `/mcp` to sign in. In Codex, `codex mcp add reactvision-viro --url https://mcp.reactvision.xyz/viro`, then `codex mcp login reactvision-viro`. In any other client, add that URL as a remote (HTTP) MCP server; https://github.com/ReactVision/viro-mcp#connect lists the steps for each.
 
 The hosted MCP requires a ReactVision Studio account. The user signs in and chooses a Studio team to attribute usage. Direct them to https://studio.reactvision.xyz/auth/register if they need an account, and explain that tool calls use the AI budget of the team they chose: lookups use little, Viro Live previews more, and image and 3D model generation the most. Environment renders are billed to the team separately, as compute time. `reactviro_get_usage` shows how much of the budget is used and is always available. Never request or store their password or access token in chat or package files.
 
