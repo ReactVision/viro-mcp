@@ -57,6 +57,16 @@ Config-file clients take the same URL:
 
 Full setup guide: <https://viro-community.readme.io/docs/viroreact-mcp-server>
 
+### Or paste this to your agent
+
+Your agent can do the setup with you. Paste this into Claude Code, Codex, Cursor or another coding agent:
+
+```
+Set up ReactVision in this project: read https://raw.githubusercontent.com/ReactVision/viro-mcp/main/plugin/skills/getting-started/SKILL.md and follow it.
+```
+
+It asks before it adds anything, connects the server, tells you when to sign in, and offers the skills below. In a chat client without a shell it sends you to the connector or plugin instead.
+
 ### Plugin for Claude, ChatGPT, Codex, Cursor and Antigravity
 
 The `reactvision-xr-builder` plugin in [`plugin/`](./plugin) connects the same server and adds skills that tell your agent how to use its tools for each task: getting started, project setup, Viro Live previews, performance reviews, ViroReact upgrades, crash debugging, 8th Wall migration and spatial anchors.
