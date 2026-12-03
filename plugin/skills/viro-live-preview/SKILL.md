@@ -1,6 +1,6 @@
 ---
 name: viro-live-preview
-description: Show a ViroReact scene in Viro Live, ReactVision's live 3D preview of the developer's own code, keep it in step with code changes, check changes yourself, avoid the common plane placement and physics mistakes, and act on what the developer selects in it.
+description: Build and show a ViroReact scene in Viro Live, ReactVision's live 3D preview of the developer's own code. Covers finishing a new scene to the scene guide, keeping the preview in step with code changes, checking and playing it yourself, avoiding the common plane placement and physics mistakes, and acting on what the developer selects in it.
 ---
 
 # Viro Live preview
@@ -14,11 +14,15 @@ This skill works through the `reactvision-viro` MCP server at `https://mcp.react
 - Installed with the ReactVision XR Builder plugin: the server is already added and needs only the sign-in (`/mcp` in Claude Code, the plugin's Connectors tab in Claude and ChatGPT).
 - Installed as a skill alone: the developer adds the server. In Claude Code, `claude mcp add --transport http reactvision-viro https://mcp.reactvision.xyz/viro`, then `/mcp` to sign in. In Codex, `codex mcp add reactvision-viro --url https://mcp.reactvision.xyz/viro`, then `codex mcp login reactvision-viro`. In any other client, add that URL as a remote (HTTP) MCP server; https://github.com/ReactVision/viro-mcp#connect lists the steps for each. Signing in needs a free ReactVision Studio account and no API key.
 
+## Before writing a new scene
+
+Read `reactviro_get_scene_guide` and follow it. It says what a finished scene has (a light rig with shadows, materials that differ, sharp text, a HUD panel, a visible answer to every action) and where to put content so a phone's view frames it. Write anything beyond one object as several files in the project (the scene, a data table, materials, a HUD component, state), then preview them all.
+
 ## Open a preview
 
 Call `reactviro_live_preview` when the developer wants to see a scene, or after you write or change one.
 
-- Read the files from the project and pass them as `files`, keyed by path from the project root.
+- Read the files from the project and pass them as `files`, keyed by path from the project root. Write a new scene to the project first, then pass those files, rather than composing one long file for the preview.
 - `entry` is the scene file whose default export is the `ViroARScene` or `ViroScene` (for example `components/ar-scenes/OpeningScene.tsx`). It is not an app entry that pulls in expo-router or native UI.
 - Include every local file the entry imports, directly or through scenes it navigates to. If the tool names a missing file, add it and call again.
 - To let the developer look through the app rather than one scene, also pass the other scene files in `scenes`, with the files they import. The preview opens on `entry` and offers the rest in a scene picker.
@@ -49,8 +53,9 @@ Local models and images show as placeholders until the preview has the real file
 
 ## Check a change yourself
 
-- `reactviro_screenshot_live_preview` returns pictures of the preview's current code: from the starting camera, from a side of the content (`front`, `back`, `left`, `right`, `top`), or from a position you give. It is a fresh render, not the developer's open view, and it returns the page's warnings and errors. Take one screenshot after the first open and after any change that affects what is drawn.
-- `reactviro_interact_live_preview` taps, walks the camera and waits, then returns pictures, the camera at each, the scene's console output and errors. Use it to check what a scene does: `onClick`, placing content on a plane, proximity, animations. For a game or anything with `onClick`, add one interact run with a tap. Take a screenshot step first to see where to tap.
+- `reactviro_screenshot_live_preview` returns pictures of the preview's current code: from the starting camera, from a side of the content (`front`, `back`, `left`, `right`, `top`), or from a position you give. It is a fresh render at a portrait phone's size, not the developer's open view, and it returns the page's warnings and errors and names any of the scene's objects outside the starting view. `surroundings` picks what stands around an AR scene: the default Studio backdrop the developer's preview opens on, the empty floor, or a furnished room. Take one screenshot after the first open and after any change that affects what is drawn.
+- `reactviro_interact_live_preview` runs steps in one fresh render, then returns pictures, the camera at each, the scene's console output and errors: `tap`, `hold`, `drag` (carries a node with `onDrag`, and sets a Dynamic body down), `walk` the camera, `wait`, and `wait_for_log`, which waits for a `console.log` line so a scene that logs its state ("level 2 started") can be played to that point. Use it to check what a scene does: `onClick`, dragging, placing content on a plane, proximity, animations, reaching the next level or step. For a game or anything with `onClick`, add one interact run that plays it. Take a screenshot step first to see where to tap.
+- Look at the pictures as a designer would, not only for errors: is everything in frame, is the text sharp and unclipped, do objects cast shadows, do the materials differ, is there a HUD panel where one belongs, does each action visibly answer back. Make one pass over what fails.
 - Fix any warning or error those return before handing over, with `reactviro_update_live_preview`. A warning that something has no web implementation is the exception (see Errors and warnings).
 - If the picture shows nothing, an empty surface or a dot, say so rather than reporting success.
 - Hand the preview to the developer only after that one check. Do not open it in a browser or click through the developer's own view unless they ask.

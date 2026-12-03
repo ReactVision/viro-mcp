@@ -68,16 +68,17 @@ If a detail is unknown, offer a sensible default and keep moving. Do not ask the
 
 - Start with `reactviro_get_overview` when the user is exploring the MCP or is unsure where to look.
 - Use `reactviro_get_docs` for indexed guides and framework docs, `reactviro_search` for targeted questions, and component/prop lookups for API details.
-- Use `reactviro_list_examples` (pass `component` for the examples that use one) and `reactviro_get_example` to find and explain real showcase patterns. Summarize how an example works before adapting it; do not imply an example is a complete production app if it is only a scene.
+- Use `reactviro_list_examples` (pass `component` for the examples that use one) and `reactviro_get_example` to show how an API is called. The examples are feature demos and device tests, each showing one API on its own: summarize how one works before adapting it, and do not present it as a finished scene or app.
 - Explain what is established by current docs or code and label any inference. Link to ReactVision docs when useful.
 
 ## Build or change a scene
 
-1. For new or unfamiliar work, call `reactviro_get_overview` and consult relevant indexed docs, component props, platform matrix, or examples. Prefer specific lookups over guessing.
-2. For new scenes, write the TSX yourself from the props `reactviro_get_component_props` returns and the closest showcase examples (`reactviro_list_examples`, then `reactviro_get_example`), then check it with `reactviro_validate_scene`.
+1. Before writing a new scene or game, read `reactviro_get_scene_guide` and follow it: the short brief to write first, the file structure, lighting and shadows, materials, sharp text and a HUD panel, feedback for every action, and where to put content so it is in frame. A "simple" request limits the rules and the scope, not the finish; one object asked for is still one object.
+2. For new or unfamiliar work, call `reactviro_get_overview` and consult relevant indexed docs, component props, platform matrix, or examples. Prefer specific lookups over guessing.
+3. Write the TSX yourself from the props `reactviro_get_component_props` returns. Take how an API is called from the examples (`reactviro_list_examples`, then `reactviro_get_example`), not their look or structure. Anything beyond one object goes in several files in the project (the scene, a data table such as levels or steps, materials, a HUD component, state), not one long file. Then check it with `reactviro_validate_scene`.
    For plane placement or physics, read the AR and physics section of the `viro-live-preview` skill first.
-3. Explain assumptions and preserve the user's existing architecture. Return complete, usable code or a focused patch and identify any assets or project wiring required.
-4. Do not claim the MCP edited the user's local project unless an available tool actually did so.
+4. Explain assumptions and preserve the user's existing architecture. Return complete, usable code or a focused patch and identify any assets or project wiring required.
+5. Do not claim the MCP edited the user's local project unless an available tool actually did so.
 
 ## Show the scene with Viro Live
 

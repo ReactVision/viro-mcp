@@ -37,7 +37,7 @@ Co-location and Advanced VPS scanning need a paid ReactVision plan and are bille
 
 ## Build it
 
-1. Read the doc and the example from the table with `reactviro_get_docs` and `reactviro_get_example` before writing code. The examples are long test screens: copy their call order and result handling, not their UI.
+1. Read the doc and the example from the table with `reactviro_get_docs` and `reactviro_get_example` before writing code. The examples are long test screens: copy their call order and result handling, not their UI. For the content you anchor, read `reactviro_get_scene_guide` and build it as the guide describes (lit, with shadows, sharp text, in frame).
 2. Look up each component with `reactviro_get_component_props`, and each method with `reactviro_find_symbol` or `reactviro_search`. The anchor methods are on the `arSceneNavigator` object the scene receives in its props, not on a ref to `ViroARSceneNavigator` held outside the scene.
 3. Cloud anchors, geospatial anchors and VPS use the `reactvision` provider, which is the default `provider` on `ViroARSceneNavigator`, with an API key and project from ReactVision Studio set in the `@reactvision/react-viro` Expo plugin. Confirm the option names with `reactviro_search` (`rvApiKey`, `rvProjectId`) before writing them, and never put a key in the chat.
 4. Geospatial anchors and GPS-tagged scans need precise location permission as well as the camera. The installation guide at https://viro-community.readme.io/docs/installation-instructions has the permission setup, and `VPS_LITE` names the iOS key its precise-location prompt needs.

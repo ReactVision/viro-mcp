@@ -59,6 +59,7 @@ Ask which result they want, then pick the path:
    - Image targets: `ViroARImageMarker` with targets registered through `ViroARTrackingTargets`, using the uploaded target images.
    - Sounds, variables, physics and collisions: look up the matching components and props with `reactviro_search` and `reactviro_get_component_props`.
 6. For custom 8th Wall code (XR8 pipeline modules, A-Frame components, three.js code), explain what it did and what ViroReact offers for it, from the docs. When the docs or `reactviro_get_platform_matrix` show no equivalent, say so plainly rather than approximating it.
+7. When a scene has to be rebuilt in ViroReact (an A-Frame or three.js export), read `reactviro_get_scene_guide` before writing it, and follow it for the lighting, materials, text and framing the original had.
 
 ## Report honestly
 
