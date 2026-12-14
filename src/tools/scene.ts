@@ -876,7 +876,7 @@ export interface LintContext {
   files?: Record<string, string>;
 }
 
-type StructureKind = 'unwired_plane_selector' | 'text_too_small' | 'text_low_resolution' | 'text_clipped' | 'scaled_physics_collider' | 'thin_physics_box' | 'constant_physics_velocity' | 'materials_untextured';
+type StructureKind = 'unwired_plane_selector' | 'text_too_small' | 'text_low_resolution' | 'text_clipped' | 'scaled_physics_collider' | 'thin_physics_box' | 'constant_physics_velocity' | 'materials_untextured' | 'unknown_material_name';
 interface StructureIssue { kind: StructureKind; component: string; prop?: string; line: number; message: string; suggestion?: string }
 
 const PLANE_SELECTOR_TRAP = 'ar-plane-selector-needs-anchor-event-wiring';
@@ -1181,6 +1181,67 @@ function editDistance(a: string, b: string): number {
 }
 
 /** The candidate a misspelled name most likely meant: same letters in another case, or two edits away at most. */
+/**
+ * A literal `materials` name no ViroMaterials.createMaterials call in the file creates. The web warns
+ * and draws the default material, iOS logs an error and Android falls back silently.
+ * Silent unless every name the file can use is readable here: no createMaterials call, one whose
+ * argument or keys are not literal, or a relative import (which may register its own) ends the check.
+ */
+function materialNameWarnings(source: ts.SourceFile, consts: Map<string, ts.Expression>): StructureIssue[] {
+  const created = new Set<string>();
+  const uses: Array<{ name: string; tag: string; node: ts.Node }> = [];
+  let readable = true;
+  let calls = 0;
+  for (const st of source.statements) {
+    if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier) && /^(\.|@\/)/.test(st.moduleSpecifier.text)
+        && !st.importClause?.isTypeOnly) return [];
+  }
+  const visit = (n: ts.Node): void => {
+    ts.forEachChild(n, visit);
+    if (ts.isCallExpression(n)) {
+      const callee = stripCasts(n.expression);
+      // Any other way to reach createMaterials (a destructured or renamed one) is not followed.
+      if (ts.isIdentifier(callee) && callee.text === 'createMaterials') readable = false;
+      if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'createMaterials') return;
+      calls++;
+      const arg = n.arguments[0] ? resolveConst(n.arguments[0], consts) : null;
+      if (!arg || !ts.isObjectLiteralExpression(arg)) { readable = false; return; }
+      for (const p of arg.properties) {
+        if ((ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
+            && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name))) created.add(p.name.text);
+        else readable = false;
+      }
+      return;
+    }
+    if (!ts.isJsxAttribute(n) || !ts.isIdentifier(n.name) || n.name.text !== 'materials') return;
+    const init = n.initializer;
+    if (!init || !ts.isJsxExpression(init) || !init.expression) return;
+    const tag = n.parent.parent.tagName.getText(source);
+    const value = resolveConst(init.expression, consts);
+    for (const el of ts.isArrayLiteralExpression(value) ? value.elements : [value]) {
+      const e = stripCasts(el);
+      if (ts.isStringLiteralLike(e)) uses.push({ name: e.text, tag, node: n });
+    }
+  };
+  visit(source);
+  if (!readable || calls === 0) return [];
+  const issues: StructureIssue[] = [];
+  const seen = new Set<string>();
+  for (const u of uses) {
+    // The UI kit registers its own names, with this prefix.
+    if (created.has(u.name) || u.name.startsWith('viroUI') || seen.has(u.name)) continue;
+    seen.add(u.name);
+    const near = closestName(u.name, created);
+    issues.push({
+      kind: 'unknown_material_name', component: u.tag, prop: 'materials',
+      line: source.getLineAndCharacterOfPosition(u.node.getStart(source)).line + 1,
+      message: `materials names "${u.name}", which no ViroMaterials.createMaterials call in this file creates. The web preview draws the default material with a warning, iOS logs an "Unknown Material Name" error and Android falls back without one.`,
+      suggestion: near ? `Did you mean "${near}"?` : 'Create it with ViroMaterials.createMaterials before the scene renders, or use a name the file creates.',
+    });
+  }
+  return issues;
+}
+
 function closestName(name: string, candidates: Iterable<string>): string | undefined {
   const lower = name.toLowerCase();
   let best: { name: string; d: number } | undefined;
@@ -1380,7 +1441,7 @@ function checkPlatformSupport(
 const ISSUE_KINDS = [
   'unknown_component', 'unknown_prop', 'web_only_prop', 'invalid_value', 'invalid_child', 'parse_error', 'spread_skipped',
   'unwired_plane_selector', 'text_too_small', 'text_low_resolution', 'text_clipped', 'scaled_physics_collider', 'thin_physics_box', 'constant_physics_velocity',
-  'materials_untextured', 'unknown_export', 'unknown_material_key', 'unknown_animation_property',
+  'materials_untextured', 'unknown_material_name', 'unknown_export', 'unknown_material_key', 'unknown_animation_property',
 ] as const;
 
 export interface SceneIssue {
@@ -1539,7 +1600,7 @@ export function lintScene(tsx: string, db: StarterDb, ctx?: LintContext): { issu
   });
 
   for (const s of apiNameIssues(source, consts, aliases, withKitExports(readIndexMeta<string[]>(db, 'exports')))) issues.push({ level: 'error', ...s });
-  for (const s of [...structureWarnings(source, tsx, consts, importedTextComponents(source, ctx)), ...materialWarnings(source, consts)]) issues.push({ level: 'warning', ...s });
+  for (const s of [...structureWarnings(source, tsx, consts, importedTextComponents(source, ctx)), ...materialWarnings(source, consts), ...materialNameWarnings(source, consts)]) issues.push({ level: 'warning', ...s });
   return { issues, unlistedParseErrors, source };
 }
 
@@ -1558,7 +1619,7 @@ Returns a structured list of issues:
   - invalid_child      (a child native refuses, e.g. anything but a Viro3DObject inside a ViroPortal)
   - parse_error        (malformed input)
   - unknown_export, unknown_material_key, unknown_animation_property (a name @reactvision/react-viro does not export, a ViroMaterials key or a ViroAnimations property Viro does not read)
-  - warnings for scenes that validate but do not behave: unwired_plane_selector, text_too_small, text_low_resolution, text_clipped, scaled_physics_collider, thin_physics_box, constant_physics_velocity, materials_untextured
+  - warnings for scenes that validate but do not behave: unwired_plane_selector, text_too_small, text_low_resolution, text_clipped, scaled_physics_collider, thin_physics_box, constant_physics_velocity, materials_untextured, unknown_material_name (a literal materials name the file never creates)
 
 Note: this is a name-and-shape lint, not a full type checker. Values are checked only where the file writes them as literals, and unknown_prop is a warning on a component whose props could not all be listed. Use tsc for type validation.
 

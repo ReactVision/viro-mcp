@@ -730,6 +730,20 @@ describe('validate_scene value and structure checks', () => {
     expect(issues[0]!.suggestion).toContain('surface("wood-floor")');
   });
 
+  it('warns about a literal materials name the file never creates, and only when it can read every name', async () => {
+    const names = async (src: string) => (await validate(src)).filter((i) => i.kind === 'unknown_material_name').map((i) => `${i.component} L${i.line} ${i.suggestion}`);
+    const create = `ViroMaterials.createMaterials({ floor: { diffuseTexture: 1 }, 'wall': { diffuseTexture: 1 } });`;
+    expect(await names(`${create}
+      const M = ['floor'];
+      export default () => <ViroARScene><ViroBox materials={['flor']} /><ViroQuad materials={M} /><ViroSphere materials="wall" />
+        <ViroBox materials={['viroUIHit', pick(), \`wall\${1}\`]} /><ViroBox materials={['flor']} /></ViroARScene>;`)).toEqual(['ViroBox L3 Did you mean "floor"?']);
+    // Nothing is created here, the names are built, or another file may create them.
+    expect(await names(`export default () => <ViroBox materials={['floor']} />;`)).toEqual([]);
+    expect(await names(`ViroMaterials.createMaterials(build());\nexport default () => <ViroBox materials={['floor']} />;`)).toEqual([]);
+    expect(await names(`ViroMaterials.createMaterials({ [k]: {} });\nexport default () => <ViroBox materials={['floor']} />;`)).toEqual([]);
+    expect(await names(`import './materials';\n${create}\nexport default () => <ViroBox materials={['roof']} />;`)).toEqual([]);
+  });
+
   it('does not ask a see-through material for a texture', async () => {
     expect(await validate(`const GLASS = 0.3;
       ViroMaterials.createMaterials({
