@@ -18,5 +18,12 @@
     "morphTargets":           ["Morph Targets"],
     "physicsBody":            ["Physics Engine (Bullet3)"],
     "geospatial":             ["Geospatial / VPS"]
+  },
+  "studio": {
+    "_comment":              "Studio scene features -> platform-matrix rows. reactviro_studio_to_tsx lists what a Studio scene cannot do on each platform from these.",
+    "function:TAKE_PHOTO":   ["Studio: TAKE_PHOTO / RECORD_VIDEO"],
+    "function:RECORD_VIDEO": ["Studio: TAKE_PHOTO / RECORD_VIDEO"],
+    "image_trigger":         ["Studio: image-triggered assets"],
+    "gaze_binding":          ["Studio: On Gaze"]
   }
 }

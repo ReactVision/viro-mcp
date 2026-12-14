@@ -37,6 +37,9 @@ describe('applyArgAliases', () => {
       ['reactviro_validate_scene', { code: '<ViroBox />' }, { tsx: '<ViroBox />' }],
       // Observed 2026-09-21.
       ['reactviro_get_docs', { doc: 'plane-detection' }, { name: 'plane-detection' }],
+      // Observed 2026-10-16 and 2026-11-06.
+      ['reactviro_diagnose_error', { error: 'replication socket gave up reconnecting' }, { error_text: 'replication socket gave up reconnecting' }],
+      ['reactviro_list_props', { name: 'onClick' }, { prop: 'onClick' }],
     ];
     for (const [tool, args, expected] of cases) {
       const body = toolCall(tool, args);
@@ -57,6 +60,21 @@ describe('applyArgAliases', () => {
       ['reactviro_get_platform_matrix', { random_string: 'dummy' }, {}],
       ['reactviro_get_overview', { random_string: '' }, {}],
       ['reactviro_get_component', { componentName: 'ViroBox', random_string: 'x' }, { name: 'ViroBox' }],
+    ];
+    for (const [tool, args, expected] of cases) {
+      const body = toolCall(tool, args);
+      applyArgAliases(body);
+      expect(body.params.arguments, tool).toEqual(expected);
+    }
+  });
+
+  it('drops response_format only on the tools that no longer take it', () => {
+    const cases: [string, object, object][] = [
+      ['reactviro_list_components', { category: 'AR', response_format: 'json' }, { category: 'AR' }],
+      ['reactviro_get_platform_matrix', { response_format: 'markdown' }, {}],
+      ['reactviro_list_examples', { search: 'portal', response_format: 'json' }, { search: 'portal' }],
+      ['reactviro_diagnose_error', { error_text: 'x', response_format: 'json' }, { error_text: 'x' }],
+      ['reactviro_list_files', { response_format: 'json' }, { response_format: 'json' }],
     ];
     for (const [tool, args, expected] of cases) {
       const body = toolCall(tool, args);

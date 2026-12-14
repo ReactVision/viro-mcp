@@ -15,9 +15,10 @@ import { readdir, readFile, stat } from 'fs/promises';
 import { join, extname, relative, dirname, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { mkdirSync, existsSync } from 'fs';
+import { createHash } from 'crypto';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
-import { extractApi, extractNamedType, extractTypeAliases, type NamedApis, type TypeAlias } from './ast.js';
+import { extractApi, extractExportedNames, extractNamedType, extractTypeAliases, type NamedApis, type TypeAlias } from './ast.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const KB_DIR  = join(__dirname, '..', 'knowledge');
@@ -223,6 +224,10 @@ function createDatabase(): Database.Database {
   // Embeddings survive a reindex (kept idempotent below), so file_vec is created
   // but never dropped. Orphaned rows are pruned in embedFiles().
   db.exec(`CREATE TABLE IF NOT EXISTS file_vec (id INTEGER PRIMARY KEY, embedding BLOB)`);
+  // Vectors by path and content hash. file_vec is keyed by files.id, which is
+  // reassigned on every reindex (files is recreated in walk order), so it is
+  // rebuilt from this cache each time instead of being kept by id.
+  db.exec(`CREATE TABLE IF NOT EXISTS embed_cache (path TEXT NOT NULL, hash TEXT NOT NULL, embedding BLOB NOT NULL, PRIMARY KEY (path, hash))`);
   return db;
 }
 
@@ -305,35 +310,57 @@ async function embedFiles(db: Database.Database): Promise<void> {
     return;
   }
 
-  // Drop vectors whose file no longer exists (paths removed since last index).
-  db.prepare(`DELETE FROM file_vec WHERE id NOT IN (SELECT id FROM files)`).run();
+  // file_vec is keyed by files.id, which a reindex reassigns, so a vector kept by
+  // id could belong to another file, and a changed file kept its old vector. It is
+  // rebuilt from embed_cache, keyed by path and content hash; only text that is new
+  // or changed is embedded.
+  db.exec(`DELETE FROM file_vec`);
 
   const rows = db
-    .prepare<[], { id: number; path: string; source: string }>(
-      `SELECT id, path, source FROM files WHERE id NOT IN (SELECT id FROM file_vec)`,
-    )
+    .prepare<[], { id: number; path: string; source: string }>(`SELECT id, path, source FROM files`)
     .all();
 
-  console.log(`\n🧠 Embeddings — ${rows.length} files pending (${config.gateway.embedModel})`);
-  if (rows.length === 0) { console.log('   ✓ nothing to embed'); return; }
+  console.log(`\n🧠 Embeddings — ${rows.length} files (${config.gateway.embedModel})`);
 
+  const getCached = db.prepare<[string, string], { embedding: Buffer }>(
+    `SELECT embedding FROM embed_cache WHERE path = ? AND hash = ?`,
+  );
+  const putCache = db.prepare(`INSERT OR REPLACE INTO embed_cache (path, hash, embedding) VALUES (?, ?, ?)`);
   const insert = db.prepare<[number, Buffer]>(`INSERT OR REPLACE INTO file_vec (id, embedding) VALUES (?, ?)`);
 
   let done = 0;
+  let reused = 0;
   let idx = 0;
   async function worker(): Promise<void> {
     while (idx < rows.length) {
       const row = rows[idx++]!;
       const text = `${row.path}\n${row.source.slice(0, EMBED_CONTENT_MAX)}`;
-      const vec = await embedText(text);
-      insert.run(row.id, toBlob(vec));
+      const hash = createHash('sha1').update(text).digest('hex');
+      let blob: Buffer;
+      const cached = getCached.get(row.path, hash);
+      if (cached) {
+        blob = cached.embedding;
+        reused++;
+      } else {
+        blob = toBlob(await embedText(text));
+        putCache.run(row.path, hash, blob);
+      }
+      insert.run(row.id, blob);
       done++;
-      if (done % 100 === 0) console.log(`   ${done}/${rows.length}`);
+      if (done % 100 === 0) console.log(`   ${done}/${rows.length} (${reused} reused)`);
     }
   }
 
   await Promise.all(Array.from({ length: EMBED_CONCURRENCY }, () => worker()));
-  console.log(`   ✓ ${done} embedded`);
+
+  // Keep only the current version of each file, so the cache does not grow.
+  const live = new Set(rows.map((r) => `${r.path}\n${createHash('sha1').update(`${r.path}\n${r.source.slice(0, EMBED_CONTENT_MAX)}`).digest('hex')}`));
+  const stale = db.prepare<[], { path: string; hash: string }>(`SELECT path, hash FROM embed_cache`).all()
+    .filter((c) => !live.has(`${c.path}\n${c.hash}`));
+  const drop = db.prepare(`DELETE FROM embed_cache WHERE path = ? AND hash = ?`);
+  for (const c of stale) drop.run(c.path, c.hash);
+
+  console.log(`   ✓ ${done} files (${done - reused} embedded, ${reused} reused)`);
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -408,6 +435,9 @@ async function main(): Promise<void> {
   console.log(`   open schemas (an unresolved type in the props): ${openSchemas.length ? openSchemas.join(', ') : 'none'}`);
   const typeAliases = collectTypeAliases(files);
   console.log(`   type aliases for value checks: ${Object.keys(typeAliases).length}`);
+  const viroEntry = join(config.projectDir, 'ViroWorkspace/viro/index.ts');
+  const exportedNames = (await exists(viroEntry)) ? extractExportedNames(await readFile(viroEntry, 'utf-8'), 'index.ts') : null;
+  console.log(`   names @reactvision/react-viro exports: ${exportedNames ? exportedNames.length : 'unknown, so imports are not checked'}`);
 
   // Docs
   console.log('\n📄 Indexing docs...');
@@ -419,6 +449,7 @@ async function main(): Promise<void> {
   populateDatabase(db, files, docs, {
     type_aliases: JSON.stringify(typeAliases),
     open_schemas: JSON.stringify(openSchemas),
+    ...(exportedNames ? { exports: JSON.stringify(exportedNames) } : {}),
   });
   await embedFiles(db);
   db.close();

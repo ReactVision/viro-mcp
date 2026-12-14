@@ -4,14 +4,15 @@
  * Tools:
  *   - reactviro_get_overview      Entry point for first-time exploration
  *   - reactviro_find_symbol       Locate a symbol with definitions vs usages
- *   - reactviro_find_native_bridge  Cross-reference hints for the
- *                                  reactvision-platform MCP (native side)
+ *   - reactviro_find_native_bridge  Names a JS prop likely has in the
+ *                                  native code
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { config } from '../../config.js';
 import type { StarterDb } from '../db.js';
 import { referenceDocs } from './domain.js';
+import { docEntrySchema, searchHitSchema, unknownArgument, whenMissing } from './shared.js';
 
 const P = config.toolPrefix;
 
@@ -20,11 +21,7 @@ const SYMBOL_REQUIRED =
 
 // ─── Bridge hint mapping ──────────────────────────────────────────────────────
 
-/**
- * Heuristic: given a JS-side prop or method name, suggest likely keywords to
- * search in the native side (reactvision-platform MCP). These hints help Claude
- * pivot between MCPs without making this tool actually call the other server.
- */
+/** Heuristic: the names a JS-side prop or method likely has in the native code. */
 function bridgeHints(symbol: string): { native_keyword: string; rationale: string }[] {
   const hints: { native_keyword: string; rationale: string }[] = [];
 
@@ -92,6 +89,14 @@ export function registerIntelTools(server: McpServer, db: StarterDb): void {
     title: 'ViroReact Project Overview',
     description: `High-level architecture report — packages indexed, docs available, and the tools to use to drill in. Start here when exploring ViroReact for the first time.`,
     inputSchema: z.object({}).strict(),
+    outputSchema: z.object({
+      generated_at: z.string().describe('When the knowledge base was built.'),
+      file_count:   z.number(),
+      doc_count:    z.number(),
+      packages:     z.array(z.object({ pkg: z.string(), files: z.number(), bytes: z.number() })),
+      docs:         z.array(docEntrySchema),
+      report:       z.string(),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async () => {
     const meta = db.meta();
@@ -105,25 +110,33 @@ export function registerIntelTools(server: McpServer, db: StarterDb): void {
       ? Math.floor((Date.now() - new Date(meta.generated_at).getTime()) / 86_400_000)
       : null;
 
+    const allDocs = [...docs, ...referenceDocs()].map(d => ({ name: d.name, path: d.path }));
     const lines: string[] = [
       `# ${config.projectName} — Overview\n`,
-      `**Indexed from:** \`${meta.project}\``,
       `**Generated:**    ${meta.generated_at}${ageDays !== null ? ` (${ageDays}d ago${ageDays > 30 ? ' — ⚠ stale' : ''})` : ''}`,
       `**Files:**        ${meta.file_count} · **Docs:** ${meta.doc_count}\n`,
       `## Packages`,
       ...pkgs.map(p => `- **${p.pkg}** — ${p.n} files · ${(p.bytes / 1024).toFixed(0)} KB`),
       `\n## Description\n${config.projectDescription}\n`,
       `## Available docs (read with ${P}_get_docs)`,
-      ...[...docs, ...referenceDocs()].map(d => `- **${d.name}** — \`${d.path}\``),
+      ...allDocs.map(d => `- **${d.name}**: \`${d.path}\``),
       `\n## Suggested next tools`,
-      `- \`${P}_list_components\` — browse components by category`,
-      `- \`${P}_get_platform_matrix\` — iOS/Android/Quest/visionOS support`,
-      `- \`${P}_list_files\` — files per package`,
-      `- \`${P}_search\` — FTS5 search across the whole corpus`,
-      `- \`${P}_find_symbol\` — locate a function/class/type/const`,
-      `- \`${P}_find_native_bridge\` — pivot to the reactvision-platform MCP for native code`,
+      `- Write a scene: \`${P}_list_examples\` and \`${P}_get_component_props\` for each component you use, then \`${P}_validate_scene\` with the target \`platforms\``,
+      `- Debug: \`${P}_diagnose_error\`, \`${P}_changelog_since\``,
+      `- Look things up: \`${P}_search\`, \`${P}_list_components\`, \`${P}_get_platform_matrix\`, \`${P}_find_symbol\`, \`${P}_list_files\``,
     ];
-    return { content: [{ type: 'text', text: lines.join('\n') }] };
+    const report = lines.join('\n');
+    return {
+      content: [{ type: 'text', text: report }],
+      structuredContent: {
+        generated_at: meta.generated_at,
+        file_count: meta.file_count,
+        doc_count: meta.doc_count,
+        packages: pkgs.map(p => ({ pkg: p.pkg, files: p.n, bytes: p.bytes })),
+        docs: allDocs,
+        report,
+      },
+    };
   });
 
   // ── find_symbol ───────────────────────────────────────────────────────────
@@ -140,6 +153,11 @@ Args:
       pkg:   z.string().optional(),
       limit: z.number().int().min(1).max(200).default(60),
     }).strict(),
+    outputSchema: z.object({
+      name: z.string(),
+      defs: z.array(searchHitSchema),
+      uses: z.array(searchHitSchema),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ name, pkg, limit }) => {
     const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -176,33 +194,30 @@ Args:
   // ── find_native_bridge ────────────────────────────────────────────────────
   server.registerTool(`${P}_find_native_bridge`, {
     title: 'Find Native-side Bridge Hints',
-    description: `Given a JS-side prop, event, or method name, suggests what to search for in the **reactvision-platform** MCP (which indexes the native code: virocore C++, viro_bridge JNI, iOS RCT bridges, reactvisioncca SLAM).
-
-This tool does NOT call the native MCP — it returns search hints that you can paste into reactvision_search / reactvision_find_bridge in the platform MCP.
+    description: `Given a JS-side prop, event, or method name, suggests the names it likely has in ViroReact's native code (the virocore C++ engine, the Android JNI bridge, the iOS bridge), each with the reason, and lists where it appears in the JS API. It does not search the native code itself, which this server does not index; the names are for searching a native checkout.
 
 Args:
   - symbol: JS-side prop, event, or method (e.g. "onAnchorFound", "shaderModifiers", "physicsBody")
   - include_js_side (default true): Also include occurrences in the JS-side ViroReact corpus, to confirm where the prop is defined.`,
-    inputSchema: z.strictObject({
-      symbol:          z.string({ error: (iss) => iss.input === undefined ? SYMBOL_REQUIRED : undefined }).min(1, SYMBOL_REQUIRED),
+    inputSchema: z.object({
+      symbol:          z.string({ error: whenMissing(SYMBOL_REQUIRED) }).min(1, SYMBOL_REQUIRED),
       include_js_side: z.boolean().default(true),
-    }, { error: (iss) => iss.code === 'unrecognized_keys' ? `Unknown argument. ${P}_find_native_bridge takes \`symbol\` and optional \`include_js_side\`.` : undefined }),
+    }, { error: unknownArgument(`Unknown argument. ${P}_find_native_bridge takes \`symbol\` and optional \`include_js_side\`.`) }).strict(),
+    outputSchema: z.object({
+      symbol: z.string(),
+      hints:  z.array(z.object({ native_keyword: z.string(), rationale: z.string() })),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ symbol, include_js_side }) => {
     const hints = bridgeHints(symbol);
     const lines: string[] = [
       `# Native bridge hints for \`${symbol}\`\n`,
-      `_This MCP only knows the public TypeScript API. To trace the binding all the way down to the render engine, run these in the **reactvision-platform** MCP._\n`,
+      `_This server indexes the public TypeScript API only; these are the names to look for in the native code._\n`,
       `## Suggested search keywords (native side)\n`,
     ];
     for (const h of hints) {
       lines.push(`- **\`${h.native_keyword}\`** — ${h.rationale}`);
     }
-    lines.push(`\n## Recommended pivot commands`);
-    lines.push('```');
-    lines.push(`reactvision_search   query="${hints[0]!.native_keyword}"`);
-    lines.push(`reactvision_find_bridge symbol="${symbol}"`);
-    lines.push('```');
 
     if (include_js_side) {
       const esc = symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -14,7 +14,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { config } from '../../config.js';
 import type { StarterDb } from '../db.js';
-import { knownTrapLines, trapsForComponent } from './diagnose.js';
+import { knownTrapLines, knownTrapsSchema, trapsForComponent } from './diagnose.js';
+import { eventSchema, propSchema, unknownArgument } from './shared.js';
 
 const P = config.toolPrefix;
 
@@ -133,17 +134,25 @@ export function registerApiTools(server: McpServer, db: StarterDb): void {
   // ── get_component_props ───────────────────────────────────────────────────
   server.registerTool(`${P}_get_component_props`, {
     title: 'Get Component Props Schema',
-    description: `Returns the AST-extracted props schema for a ViroReact component — name, type, optionality, JSDoc description, @since tag. Also returns its event handlers (\`on...\` props) with their TypeScript signatures.
+    description: `Returns the AST-extracted props schema for a ViroReact component (name, type, optionality, JSDoc description, @since tag) and its event handlers (\`on...\` props) with their TypeScript signatures.
 
 This is the source of truth for what props each component accepts. Use it before generating or validating scenes.
 
 Args:
   - name: Component name (e.g. "ViroBox", "Box", "ARScene")
   - response_format: "markdown" (default) | "json"`,
-    inputSchema: z.strictObject({
+    inputSchema: z.object({
       name:            z.string().min(1),
       response_format: z.enum(['markdown', 'json']).default('markdown'),
-    }, { error: (iss) => iss.code === 'unrecognized_keys' ? `Unknown argument. ${P}_get_component_props takes \`name\`, one component. To browse components by category, use ${P}_list_components.` : undefined }),
+    }, { error: unknownArgument(`Unknown argument. ${P}_get_component_props takes \`name\`, one component. To browse components by category, use ${P}_list_components.`) }).strict(),
+    outputSchema: z.object({
+      component: z.string(),
+      path:      z.string(),
+      props:     z.array(propSchema),
+      events:    z.array(eventSchema),
+      doc:       z.string().optional().describe("The component's own doc comment, with any required setup."),
+      known_traps: knownTrapsSchema.optional(),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ name, response_format }) => {
     const found = findComponentByName(db, name);
@@ -151,6 +160,7 @@ Args:
       const suggestions = suggestComponents(db, name);
       return {
         content: [{ type: 'text', text: `No AST-extracted props for "${name}".${suggestions.length ? `\n\nDid you mean: ${suggestions.join(', ')}` : ''}\n\nNote: extraction can fail for components with non-standard Props layouts. Use ${P}_get_component to read the raw source.` }],
+        isError: true,
       };
     }
 
@@ -170,7 +180,7 @@ Args:
     }
 
     const lines: string[] = [
-      `# ${componentName} — Props\n`,
+      `# ${componentName} Props\n`,
       `_Source: \`${found.path}\`_\n`,
       ...(doc ? [`${doc}\n`] : []),
     ];
@@ -189,7 +199,7 @@ Args:
     if (found.events.length > 0) {
       lines.push(`\n## Events (${found.events.length})\n`);
       for (const e of found.events) {
-        lines.push(`- **${e.name}** — \`${e.signature.slice(0, 100)}\`${e.description ? ` — ${e.description.slice(0, 120)}` : ''}`);
+        lines.push(`- **${e.name}**: \`${e.signature.slice(0, 100)}\`${e.description ? `. ${e.description.slice(0, 120)}` : ''}`);
       }
     }
     lines.push(...knownTrapLines(componentName));
@@ -215,6 +225,12 @@ Args:
       exact: z.boolean().default(false),
       limit: z.number().int().min(1).max(200).default(50),
     }).strict(),
+    outputSchema: z.object({
+      prop:  z.string(),
+      exact: z.boolean(),
+      total: z.number(),
+      hits:  z.array(z.object({ component: z.string(), path: z.string(), prop: propSchema })),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ prop, exact, limit }) => {
     const needle = prop.toLowerCase();
@@ -237,15 +253,18 @@ Args:
     }
 
     if (hits.length === 0) {
-      return { content: [{ type: 'text', text: `No components declare a prop${exact ? '' : ' matching'} "${prop}".` }] };
+      return {
+        content: [{ type: 'text', text: `No components declare a prop${exact ? '' : ' matching'} "${prop}".` }],
+        structuredContent: { prop, exact, total: 0, hits },
+      };
     }
 
-    const lines: string[] = [`# Components with prop \`${prop}\`${exact ? ' (exact)' : ''} — ${hits.length} match${hits.length !== 1 ? 'es' : ''}\n`];
+    const lines: string[] = [`# Components with prop \`${prop}\`${exact ? ' (exact)' : ''}: ${hits.length} match${hits.length !== 1 ? 'es' : ''}\n`];
     const byComponent: Record<string, typeof hits> = {};
     for (const h of hits) (byComponent[h.component] ??= []).push(h);
     for (const [comp, arr] of Object.entries(byComponent).sort()) {
       const props = arr.map(h => `\`${h.prop.name}: ${h.prop.type.slice(0, 60)}\``).join(', ');
-      lines.push(`- **${comp}** — ${props}`);
+      lines.push(`- **${comp}**: ${props}`);
     }
     return {
       content: [{ type: 'text', text: lines.join('\n') }],

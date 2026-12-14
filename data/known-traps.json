@@ -10,11 +10,9 @@
         "unrecognized selector setOn"
       ],
       "explanation": "A component built its native props via `Object.assign({}, this.props)` (or an equivalent spread) without scrubbing out React-only event props first. A raw JS `onClick` (or similar `onX`) function leaked into the native props bridge, and the native side tried to call a native setter (`setOnClick:`) that doesn't exist for a JS function value.",
-      "fix": "Before assigning props to the native bridge, explicitly set `nativeProps.onClick = undefined` (and any other event handler prop) so only the bridge's own synthetic handler is sent across. `unrecognized selector setOnX:` on any VRT-prefixed native class is this pattern — it will not show up in JS console logs, only in the native crash log (Sentry/Crashlytics), so a log-less scene-open crash on a real device is the first sign.",
-      "affects": [
-        "ios"
-      ],
-      "source": "viro/CLAUDE.md — Known traps"
+      "fix": "Before assigning props to the native bridge, explicitly set `nativeProps.onClick = undefined` (and any other event handler prop) so only the bridge's own synthetic handler is sent across. `unrecognized selector setOnX:` on any VRT-prefixed native class is this pattern. It will not show up in JS console logs, only in the native crash log (Sentry/Crashlytics), so a log-less scene-open crash on a real device is the first sign.",
+      "affects": ["ios"],
+      "source": "viro/CLAUDE.md, Known traps"
     },
     {
       "id": "geospatial-header-divergence",
@@ -25,32 +23,23 @@
         "VROEarthTrackingState"
       ],
       "explanation": "virocore has two copies of VROGeospatial.h (ios/ViroKit/VROGeospatial.h using `Enabled`, ViroRenderer/VROGeospatial.h using `Tracking` for the same state) sharing one include guard. Xcode's real \"Copy Headers\" build phase flattens both into one directory with ios/ViroKit's copy winning; Android's CMake build never sees that copy at all, so it consistently gets the other one. A naive standalone compile check that just adds both directories to the include path (instead of replicating Xcode's flatten-with-override) produces a false-positive missing-member error.",
-      "fix": "Any change to this enum must be applied to BOTH header copies, appended at the end — never inserted in the middle, since Android's JNI bridge (ARScene.java) maps the enum to Java by raw ordinal position, not by name. To reproduce Xcode's real resolution outside Xcode, build a staging include directory that copies ViroRenderer/*.h first, then ios/ViroKit/*.h on top, before compiling standalone.",
-      "affects": [
-        "ios",
-        "android",
-        "native-build"
-      ],
-      "source": "viro/CLAUDE.md — Known traps"
+      "fix": "Any change to this enum must be applied to BOTH header copies, appended at the end, never inserted in the middle, since Android's JNI bridge (ARScene.java) maps the enum to Java by raw ordinal position, not by name. To reproduce Xcode's real resolution outside Xcode, build a staging include directory that copies ViroRenderer/*.h first, then ios/ViroKit/*.h on top, before compiling standalone.",
+      "affects": ["ios", "android", "native-build"],
+      "source": "viro/CLAUDE.md, Known traps"
     },
     {
       "id": "nonexistent-per-navigator-scene",
-      "title": "Viro3DScene / ViroVRScene don't exist — the scene wrapper is generic ViroScene",
+      "title": "Viro3DScene / ViroVRScene don't exist: the scene wrapper is generic ViroScene",
       "symptoms": [
         "Viro3DScene",
         "ViroVRScene",
         "Element type is invalid",
         "expected a string (for built-in components) or a class/function"
       ],
-      "explanation": "Only ViroARScene is a real, navigator-specific scene component. 3D and VR both use the generic ViroScene for scene content — there is no Viro3DScene or ViroVRScene in @reactvision/react-viro. Code that assumes a `Viro${navigatorType}Scene` naming convention (matching the real `Viro${navigatorType}SceneNavigator`) will reference a component that doesn't exist, and React reports it as an invalid element type.",
+      "explanation": "Only ViroARScene is a real, navigator-specific scene component. 3D and VR both use the generic ViroScene for scene content; there is no Viro3DScene or ViroVRScene in @reactvision/react-viro. Code that assumes a `Viro${navigatorType}Scene` naming convention (matching the real `Viro${navigatorType}SceneNavigator`) will reference a component that doesn't exist, and React reports it as an invalid element type.",
       "fix": "Use `<ViroARScene>` only when navigating with ViroARSceneNavigator; use the generic `<ViroScene>` for both Viro3DSceneNavigator and ViroVRSceneNavigator.",
-      "affects": [
-        "web",
-        "ios",
-        "android",
-        "quest"
-      ],
-      "source": "reactviro-mcp-server"
+      "affects": ["web", "ios", "android", "quest"],
+      "source": "reactviro-mcp-server, caught by reactviro_render_scene"
     },
     {
       "id": "usestate-function-as-updater",
@@ -61,11 +50,8 @@
       ],
       "explanation": "React's `useState` setter treats a bare function argument as an updater callback (`setState(prev => next)`), not as the literal new value. Code that dynamically resolves a component and does `setSomeComponent(TheComponent)` (e.g. loading a scene component from a compiled module) actually gets `TheComponent` CALLED once with the previous state as its argument, and the component's RETURN VALUE (an already-instantiated element) ends up stored as state instead of the component itself. The resulting React error (\"expected ... but got: <View />\" or similar) is confusing because it names whatever the top-level JSX in that returned element happens to be, not the real cause.",
       "fix": "Wrap it: `setSomeComponent(() => TheComponent)`. Any code path that stores a dynamically-loaded/compiled component in useState should use the same pattern.",
-      "affects": [
-        "web",
-        "react"
-      ],
-      "source": "reactviro-mcp-server"
+      "affects": ["web", "react"],
+      "source": "reactviro-mcp-server: caught building reactviro_render_scene's TSX execution path (viro/web-harness/render.tsx)"
     },
     {
       "id": "vite-require-in-web-component",
@@ -74,12 +60,36 @@
         "require is not defined",
         "ReferenceError: require is not defined"
       ],
-      "explanation": "Some .web.tsx files (e.g. ViroSpinner.web.tsx, for its built-in PNGs) carry over Metro's `require('./Resources/x.png')` convention. Metro provides a global `require`; Vite (and most other bundlers) do not — the file throws the moment it's imported, even if the component is never actually rendered, because ES module bodies execute fully on import.",
-      "fix": "Replace the module-scope `require(...)` with a bundler-agnostic asset import (e.g. Vite's `?url` import) behind a platform check, or lazy-load the asset only when the component actually mounts. Until fixed at the source, any web harness/tool that imports such a component wholesale (rather than only when used) must exclude it and degrade gracefully instead of crashing every render that merely imports the module — see viro/web-harness/viroWebComponents.ts's handling of ViroSpinner.",
-      "affects": [
-        "web"
+      "explanation": "Some .web.tsx files (e.g. ViroSpinner.web.tsx, for its built-in PNGs) carry over Metro's `require('./Resources/x.png')` convention. Metro provides a global `require`; Vite (and most other bundlers) do not, so the file throws the moment it's imported, even if the component is never actually rendered, because ES module bodies execute fully on import.",
+      "fix": "Replace the module-scope `require(...)` with a bundler-agnostic asset import (e.g. Vite's `?url` import) behind a platform check, or lazy-load the asset only when the component actually mounts. Until fixed at the source, any web harness/tool that imports such a component wholesale (rather than only when used) must exclude it and degrade gracefully instead of crashing every render that merely imports the module. See viro/web-harness/viroWebComponents.ts's handling of ViroSpinner.",
+      "affects": ["web"],
+      "source": "reactviro-mcp-server: caught building reactviro_render_scene (viro/web-harness/viroWebComponents.ts)"
+    },
+    {
+      "id": "gltf-draco-unsupported",
+      "title": "A Draco-compressed GLB fails to load",
+      "symptoms": [
+        "Accessor must have either 'bufferView' or 'sparse' property",
+        "KHR_draco_mesh_compression",
+        "Error when parsing GTLF manifest"
       ],
-      "source": "reactviro-mcp-server"
+      "explanation": "The file requires KHR_draco_mesh_compression: its position and index accessors have no bufferView, because the geometry lives in a Draco-compressed block. Viro's glTF loader does not decode Draco, so parsing stops before any mesh is built and Viro3DObject reports a load error.",
+      "fix": "Re-export the model without Draco compression (Blender: uncheck Compression in the glTF exporter; gltf-transform: `gltf-transform copy in.glb out.glb` after removing the extension, or `gltf-transform weld`/`dedup` instead of `draco`). Meshopt and quantization are not supported either; keep plain float or normalized integer accessors.",
+      "affects": ["ios", "android", "quest", "visionos", "web"],
+      "source": "reactviro-mcp-server: Viro 3.1.0 glTF validation (showcase LittlestTokyo.glb)"
+    },
+    {
+      "id": "pbr-emission-appears-after-310",
+      "title": "A PBR model starts to glow after upgrading to 3.1.0",
+      "symptoms": [
+        "glows after upgrading",
+        "started glowing",
+        "too bright after upgrading"
+      ],
+      "explanation": "Before 3.1.0 the physically based shading dropped the emissive term, so a glTF emissiveFactor or emissiveTexture, or an emissive color set on a material with lightingModel \"PBR\", never showed. 3.1.0 renders emission as glTF defines it, so a model authored with emission (often by accident, e.g. an emissiveFactor of [1,1,1] left by an exporter) now glows.",
+      "fix": "Fix the asset: set emissiveFactor to [0,0,0] or remove emissiveTexture where the glow is unintended. For a material created in code, remove its emission color. Nothing to change when the glow is meant to be there.",
+      "affects": ["ios", "android", "quest", "visionos", "web"],
+      "source": "viro RELEASE_NOTES 3.1.0, Check when upgrading"
     },
     {
       "id": "ar-plane-selector-needs-anchor-event-wiring",
@@ -99,14 +109,114 @@
       ],
       "explanation": "Since ViroReact 2.53.0, ViroARPlaneSelector no longer discovers planes by itself. It learns about a plane only when the parent ViroARScene forwards onAnchorFound, onAnchorUpdated and onAnchorRemoved to the selector's handleAnchorFound, handleAnchorUpdated and handleAnchorRemoved methods through a ref. Without that wiring its list of planes stays empty, so it draws no overlay even while ARKit or ARCore is detecting planes. The old usage with no ref and no anchor wiring no longer works. A plain ViroARPlane without anchorId is different: it still attaches itself to the first detected plane that meets its constraints.",
       "fix": "Keep a ref to the selector and forward the three scene events: `const selectorRef = useRef<ViroARPlaneSelector>(null);` then `<ViroARScene anchorDetectionTypes={[\"PlanesHorizontal\", \"PlanesVertical\"]} onAnchorFound={(a) => selectorRef.current?.handleAnchorFound(a)} onAnchorUpdated={(a) => selectorRef.current?.handleAnchorUpdated(a)} onAnchorRemoved={(a) => a && selectorRef.current?.handleAnchorRemoved(a)}>` with `<ViroARPlaneSelector ref={selectorRef} alignment=\"Both\" ...>` inside it. If the scene sets anchorDetectionTypes, it must include the plane types the selector should see. If you do not need the tap-to-select overlay, a ViroARPlane without anchorId finds a plane by itself.",
-      "affects": [
-        "ios",
-        "android"
-      ],
+      "affects": ["ios", "android"],
       "source": "viro CHANGELOG 2.53.0 (ViroARPlaneSelector, new architecture); components/AR/ViroARPlaneSelector.tsx (REQUIRED WIRING)",
-      "components": [
-        "ViroARPlaneSelector"
-      ]
+      "components": ["ViroARPlaneSelector"]
+    },
+    {
+      "id": "android-tracking-flicker-camera-config",
+      "title": "Android tracking flips between NORMAL and UNAVAILABLE many times a second and no plane lasts (before 3.2.1)",
+      "symptoms": [
+        "between NORMAL and UNAVAILABLE",
+        "between UNAVAILABLE and NORMAL",
+        "TRACKING_NORMAL and TRACKING_UNAVAILABLE",
+        "TRACKING_UNAVAILABLE and TRACKING_NORMAL"
+      ],
+      "explanation": "Before 3.2.1, Viro on Android chose the ARCore camera configuration with the largest CPU image the phone offered. Some mid-range phones (a Galaxy A56, for one) could not sustain it: onTrackingUpdated alternated between TRACKING_UNAVAILABLE and TRACKING_NORMAL about ten times a second and no detected plane lasted, while plain ARCore apps tracked on the same phone. 3.2.1 caps the camera config at 1920x1080 at 30 fps, keeps a plane that ARCore only paused instead of removing it, and reports UNAVAILABLE to onTrackingUpdated only after about 200 ms. NORMAL is still reported at once.",
+      "fix": "Upgrade @reactvision/react-viro to 3.2.1 or later and rebuild the Android app, since the fix is in the native renderer. If tracking still flips on 3.2.1 or later, this is not the cause.",
+      "affects": ["android"],
+      "source": "viro CHANGELOG 3.2.1 (Android: tracking no longer flickers on phones that could not sustain Viro's camera config)"
+    },
+    {
+      "id": "ar-content-jumps-until-tracking-normal",
+      "title": "Content at the root of an AR scene drifts or jumps while tracking starts or settles",
+      "symptoms": [
+        "blinking and moving",
+        "drifting or jumping",
+        "jumps when tracking",
+        "drifts when tracking",
+        "floats free"
+      ],
+      "explanation": "Before 3.2.1 on Android, Viro anchored each direct child of ViroARScene to an ARCore anchor with three tries one second apart. ARCore cannot make an anchor before it tracks, so when tracking took more than about three seconds to start (a dim room, a covered camera, fast motion) every try failed and the node stayed unanchored for the session, drifting or jumping as tracking settled. Before 3.2.1 on iOS, root content was not anchored at all, so it shifted against the room when ARKit corrected its tracking. 3.2.1 anchors root children on both platforms once tracking is NORMAL. Also, on Android a frame drawn while tracking is not NORMAL uses an identity camera rotation and a default projection instead of the tracked pose, so world-positioned content can be drawn out of place on those frames, and again each time tracking drops.",
+      "fix": "Upgrade to ViroReact 3.2.1 or later and rebuild the native app. On an older version on Android, mount the root content only after the scene's onTrackingUpdated reports TRACKING_NORMAL, so the anchoring tries run while ARCore is tracking. If tracking keeps flipping between NORMAL and UNAVAILABLE on Android, see the camera config tracking flicker trap.",
+      "affects": ["android", "ios"],
+      "source": "viro CHANGELOG 3.2.1 (root node anchoring on Android and on iOS); virocore VROSceneRendererARCore.cpp (renderWaitingForTracking)"
+    },
+    {
+      "id": "cloud-anchor-host-descriptor-upload-timeout-android",
+      "title": "hostCloudAnchor fails with \"Descriptor upload failed: timeout\" on a slow connection (Android, reactvision provider, before 3.2.1)",
+      "symptoms": [
+        "Descriptor upload failed: timeout"
+      ],
+      "explanation": "With the reactvision cloud anchor provider, hosting uploads the anchor's descriptors to the platform. On Android before 3.2.1 that upload timed out after 30 seconds even while it was still sending, so on a slow uplink hostCloudAnchor failed with timeout and the work done on the device was lost. Whether it fails therefore depends on the connection's upload speed at the time. The 3.2.1 change is Android only.",
+      "fix": "Upgrade @reactvision/react-viro to 3.2.1 or later and rebuild the Android app. From 3.2.1 the timeout grows with the upload, up to 140 seconds, and a failed upload is sent once more. On an older version, host over a faster connection.",
+      "affects": ["android"],
+      "source": "viro CHANGELOG 3.2.1 (Android: hosting a cloud anchor with the reactvision provider no longer fails on a slow uplink)"
+    },
+    {
+      "id": "cloud-anchor-content-displaced-after-resume-android",
+      "title": "Content at a resolved cloud anchor is displaced after the app returns from the background (Android, reactvision provider, before 3.2.1)",
+      "symptoms": [
+        "drift after resume",
+        "drifts after resume",
+        "drifted after resume",
+        "displaced after resume",
+        "displaced from their physical"
+      ],
+      "explanation": "On Android before 3.2.1, resolveCloudAnchor() with the reactvision provider returned a fixed world position that nothing updated. When ARCore shifts its world, typically after the app comes back from the background and ARCore relocalises, content placed at that position stays where it was while the real spot moves, so it drifts away from it.",
+      "fix": "Upgrade @reactvision/react-viro to 3.2.1 or later and rebuild the Android app. The resolved anchor is then an ARCore anchor: ViroARScene's onAnchorUpdated reports it under the result's anchor.anchorId, and children of `<ViroARPlane anchorId={anchor.anchorId}>` move with it. Content placed from anchor.position alone still does not move, so put it under that ViroARPlane.",
+      "affects": ["android"],
+      "source": "viro CHANGELOG 3.2.1 (Android: content can follow a cloud anchor resolved with the reactvision provider)"
+    },
+    {
+      "id": "android-geospatial-pose-poll-hidden-screen",
+      "title": "Android SIGSEGV in nativeGetCameraGeospatialPose when the AR screen is hidden while a call is queued (before 3.2.1)",
+      "symptoms": [
+        "nativeGetCameraGeospatialPose",
+        "Java_com_viro_core_ARScene_nativeGetCameraGeospatialPose"
+      ],
+      "explanation": "On Android a tab switch or a screen pushed on top tears the AR scene down without unmounting it. Before 3.2.1, an AR scene method still queued for that scene, such as a getCameraGeospatialPose poll, reached the torn-down native scene and crashed with SIGSEGV. From 3.2.1 the navigator skips a torn-down scene, so the call answers 'AR scene not available', and the native ARScene answers instead of crashing when it is called after dispose.",
+      "fix": "Upgrade to ViroReact 3.2.1 or later and rebuild the Android app, then handle the 'AR scene not available' failure. On an older version, stop the poll (clear its timer) when the AR screen loses focus or is covered.",
+      "affects": ["android"],
+      "source": "viro CHANGELOG 3.2.1 (Android: an AR scene method called while its screen is hidden no longer crashes)"
+    },
+    {
+      "id": "android-rn-screens-pulltransaction-race",
+      "title": "Android cold-start SIGSEGV in MountingCoordinator::pullTransaction from react-native-screens before 4.28.0",
+      "symptoms": [
+        "MountingCoordinator::pullTransaction",
+        "RNSScreenRemovalListener"
+      ],
+      "explanation": "Not a ViroReact bug. On Android with the new architecture, react-native-screens before 4.28.0 initialised its screen removal listener, registered as a mounting override delegate, without synchronisation. On a cold launch two threads can both run that initialisation, which can leave the delegate pointing at freed memory, and the next MountingCoordinator::pullTransaction on the JS thread crashes with SIGSEGV (SEGV_ACCERR in freed heap memory, or SEGV_MAPERR at address 0x0). It is intermittent, a few cold launches in a hundred. A crash in pullTransaction can have other causes; this one applies when react-native-screens is below 4.28.0.",
+      "fix": "Upgrade react-native-screens to 4.28.0 or later and rebuild the native app. Check the version actually installed (`npm ls react-native-screens`), not only the one in package.json.",
+      "affects": ["android"],
+      "source": "react-native-screens 4.28.0 release notes (#4413, use-after-free of RNSScreenRemovalListener registered as mounting override delegate)"
+    },
+    {
+      "id": "android-camera-before-renderer-javavm-null",
+      "title": "Android abort on 'sVM != nullptr' when a camera mounts before the renderer (before 3.1.0)",
+      "symptoms": [
+        "sVM != nullptr"
+      ],
+      "explanation": "Under Fabric on Android, a camera's native view (such as ViroARCamera's) is built before the scene's renderer, and adding its node already calls back into Java through getJNIEnv. Before 3.1.0 the renderer library recorded the JavaVM only when a renderer or loader started, so the VM was still null and the assertion `passert (sVM != nullptr)` in VROPlatformUtil.cpp aborted the app as the camera mounted. From 3.1.0 the library sets the JavaVM in JNI_OnLoad.",
+      "fix": "Upgrade to ViroReact 3.1.0 or later and do a clean rebuild of the Android app so the new renderer library is packaged.",
+      "affects": ["android"],
+      "source": "viro RELEASE_NOTES 3.1.0 (Android: a ViroARCamera no longer crashes the scene as it mounts); virocore CHANGELOG 3.1.0 (a camera added before the renderer no longer crashes)"
+    },
+    {
+      "id": "ios-camera-upside-down-uiscene",
+      "title": "iOS AR view drawn upside down in an app that uses the UIScene lifecycle (before 3.0.0)",
+      "symptoms": [
+        "camera is upside down",
+        "camera upside down",
+        "camera feed is upside down",
+        "AR view is upside down",
+        "UIInterfaceOrientationUnknown"
+      ],
+      "explanation": "Before 3.0.0 the iOS AR view read UIApplication.statusBarOrientation, which is deprecated and returns UIInterfaceOrientationUnknown in a scene-based app. The renderer maps an orientation it does not recognise to portrait upside down, so the camera feed and the content were both drawn 180 degrees out. From 3.0.0 the AR view reads the orientation from its own window scene, falls back to the first foreground-active scene, and then to portrait.",
+      "fix": "Upgrade to ViroReact 3.0.0 or later.",
+      "affects": ["ios"],
+      "source": "virocore ios/ViroKit/VROViewAR.mm (currentInterfaceOrientation), first shipped in ViroReact 3.0.0"
     },
     {
       "id": "physics-velocity-prop-is-constant",
@@ -121,17 +231,9 @@
       ],
       "explanation": "The velocity key of a Dynamic body's physicsBody prop is set again on every physics step, so neither gravity nor a collision can change it while it is set. A ball given velocity [0, 0, -3.2] keeps moving at 3.2 m/s along -Z through whatever it hits, sinking only slowly, instead of being thrown once. The node ref's setVelocity sets the velocity once and applyImpulse pushes once; after either, physics takes over.",
       "fix": "Leave velocity out of physicsBody. To launch a body, keep a ref to its node and call `ref.current?.setVelocity([0, 0, -3])` or `ref.current?.applyImpulse([0, 0, -mass * speed], [0, 0, 0])` from the event that throws it, such as onClick.",
-      "affects": [
-        "ios",
-        "android",
-        "web"
-      ],
+      "affects": ["ios", "android", "web"],
       "source": "viro components/Web/viroPhysicsBody.ts and ios/ViroReact/Views/VRTNode.mm (velocity sent as constant), virocore VROPhysicsBody.cpp (applyPresetVelocity); reproduced in a Viro Live bowling scene",
-      "components": [
-        "ViroSphere",
-        "ViroBox",
-        "Viro3DObject"
-      ]
+      "components": ["ViroSphere", "ViroBox", "Viro3DObject"]
     },
     {
       "id": "physics-kinematic-body-acts-as-wall",
@@ -146,17 +248,9 @@
       ],
       "explanation": "A Kinematic body has infinite mass: it moves only when the code moves it (animation, position), and physics never moves it. A Dynamic ball that hits one bounces back as if it hit a wall, even when the Kinematic object is a small pin whose onCollision starts a falling animation. Only the first object hit reacts, and the ball rolls back.",
       "fix": "Use Kinematic for scripted obstacles and moving platforms. Make anything meant to be knocked over Dynamic, with a mass (for example 0.4 kg for a pin against a 3 to 5 kg ball) and an explicit shape, and judge whether it fell from its rotation (onTransformUpdate, or the node ref's getTransformAsync after a short wait) rather than from an animation.",
-      "affects": [
-        "ios",
-        "android",
-        "web"
-      ],
+      "affects": ["ios", "android", "web"],
       "source": "Kinematic body semantics (data/ar-domain.json); reproduced in a Viro Live bowling scene",
-      "components": [
-        "ViroSphere",
-        "ViroBox",
-        "Viro3DObject"
-      ]
+      "components": ["ViroSphere", "ViroBox", "Viro3DObject"]
     },
     {
       "id": "physics-thin-or-scaled-static-collider",
@@ -171,15 +265,9 @@
       ],
       "explanation": "In Viro 3.3.0 and earlier, a physics box inferred from a ViroBox is built from its unscaled geometry and then scaled, keeping the collision margin Bullet gave the unscaled box (4 cm for a 1 m box). With scale={[0.65, 0.01, 1.15]} on a 1 m box the core is thinner than the margin on that axis, and sphere-on-box contact pushes the sphere sideways until it falls off. On the web renderer a box built with width/height/length but only 0.5 to 1 cm thick slides a sphere the same way; 1.5 cm and thicker held it. Box on box contact is not affected. Native is expected to match for the scaled box, since it shares the code path; the 1 cm dimension-built case was not tested on a device.",
       "fix": "Build a static surface that a sphere rests on with width, height and length in metres, not scale on a unit box, and give it real thickness (at least 2 cm, 5 cm is safer), keeping its top at the surface height: `<ViroBox position={[0, -0.025, -0.85]} width={0.65} height={0.05} length={1.15} physicsBody={{ type: 'Static', friction: 0.7 }} />`. An explicit shape `{ type: 'Box', params: [width, height, length] }` takes the full width, height and length, not half of them.",
-      "affects": [
-        "web",
-        "ios",
-        "android"
-      ],
+      "affects": ["web", "ios", "android"],
       "source": "virocore VROPhysicsShape.cpp (box inferred from unscaled bounds, then setLocalScaling); reproduced in Viro Live's renderer with a bowling lane",
-      "components": [
-        "ViroBox"
-      ]
+      "components": ["ViroBox"]
     }
   ]
 }

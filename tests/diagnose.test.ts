@@ -6,7 +6,11 @@
  * directly rather than going through McpServer's tool registry.
  */
 import { describe, expect, it } from 'vitest';
-import { extractSearchTerms, knownTrapLines, loadTraps, matchTraps, respond } from '../src/tools/diagnose.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { StarterDb } from '../src/db.js';
+import { extractSearchTerms, knownTrapLines, loadTraps, matchTraps, registerDiagnoseTools } from '../src/tools/diagnose.js';
 
 describe('loadTraps', () => {
   it('loads the curated known-traps.json', () => {
@@ -57,7 +61,58 @@ describe('matchTraps', () => {
     expect(matchTraps('completely unrelated network timeout', traps)).toEqual([]);
   });
 
+  it('returns the trap whose id is the whole text, ignoring case and spaces', () => {
+    expect(matchTraps('  GLTF-Draco-Unsupported \n', traps)).toEqual([
+      { trap: traps.find((t) => t.id === 'gltf-draco-unsupported'), matchedSymptoms: ['gltf-draco-unsupported'] },
+    ]);
+  });
+
+  it('does not count an id inside other text as an id match', () => {
+    expect(matchTraps('Is this gltf-draco-unsupported?', traps)).toEqual([]);
+  });
+
+  it('has a unique id for every trap', () => {
+    const ids = traps.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it.each([
+    [
+      'ar-plane-selector-needs-anchor-event-wiring',
+      'ViroARPlaneSelector shows no planes. Tracking is TRACKING_NORMAL and ARKit is finding planes, but nothing is drawn.',
+    ],
+    [
+      'android-tracking-flicker-camera-config',
+      'Galaxy A56: onTrackingUpdated flips between TRACKING_NORMAL and TRACKING_UNAVAILABLE (TRACKING_REASON_NONE) about ten times a second, and ARCore logs "VIO is not tracking". Planes keep vanishing.',
+    ],
+    [
+      'ar-content-jumps-until-tracking-normal',
+      'Text and menu labels placed at the root of ViroARScene keep blinking and moving while tracking starts, drifting or jumping until it settles.',
+    ],
+    [
+      'cloud-anchor-host-descriptor-upload-timeout-android',
+      'hostCloudAnchor failed (provider reactvision, Android): Descriptor upload failed: timeout',
+    ],
+    [
+      'cloud-anchor-content-displaced-after-resume-android',
+      'After the app comes back from the background, cloud anchors are displaced from their physical locations. Content placed with resolveCloudAnchor drifts after resume.',
+    ],
+    [
+      'android-geospatial-pose-poll-hidden-screen',
+      'Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0\n#01 pc 00000000004a1b2c libviro_renderer.so (Java_com_viro_core_ARScene_nativeGetCameraGeospatialPose+44)',
+    ],
+    [
+      'android-rn-screens-pulltransaction-race',
+      'Fatal signal 11 (SIGSEGV) in tid 8123 (mqt_v_js)\n#00 pc 0000000000123abc libreactnative.so (facebook::react::MountingCoordinator::pullTransaction(bool) const+520)\n#01 pc 0000000000456def libreactnative.so (facebook::react::FabricUIManagerBinding::schedulerDidFinishTransaction+88)',
+    ],
+    [
+      'android-camera-before-renderer-javavm-null',
+      "Abort message: 'VROPlatformUtil.cpp:589: getJNIEnv: ASSERTION FAILED\n  Expression: sVM != nullptr'",
+    ],
+    [
+      'ios-camera-upside-down-uiscene',
+      'Since moving the iOS app to a SceneDelegate the AR camera feed is upside down, rotated 180 degrees with the content.',
+    ],
     ['ar-plane-selector-needs-anchor-event-wiring', 'I tap the floor but no planes appear and nothing is placed.'],
     ['physics-velocity-prop-is-constant', 'The thrown ball ignores gravity and goes straight through the pins.'],
     ['physics-kinematic-body-acts-as-wall', 'The ball bounces off the pins and the pins do not fall.'],
@@ -85,6 +140,38 @@ describe('knownTrapLines', () => {
   });
 });
 
+describe('reactviro_diagnose_error with no match', () => {
+  const hit = { path: 'CHANGELOG.md', pkg: 'infra', language: 'markdown', line: 3, text: 'network timeout' };
+
+  async function diagnose(errorText: string, searchHits: unknown[]) {
+    const server = new McpServer({ name: 'test', version: '0.0.0' });
+    registerDiagnoseTools(server, { search: () => searchHits } as unknown as StarterDb);
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: 'test', version: '0.0.0' });
+    await client.connect(clientSide);
+    const result = await client.callTool({ name: 'reactviro_diagnose_error', arguments: { error_text: errorText } });
+    await client.close();
+    return result as { content: { text: string }[]; structuredContent: Record<string, unknown> };
+  }
+
+  it.each([['no search hits', []], ['search hits', [hit]]])('lists every known trap with %s', async (_, hits) => {
+    const result = await diagnose('completely unrelated network timeout', hits);
+    const traps = loadTraps();
+    expect(result.structuredContent.matched).toBe(false);
+    expect(result.structuredContent.known_traps).toEqual(traps.map((t) => ({ id: t.id, title: t.title })));
+    for (const t of traps) expect(result.content[0]!.text).toContain(`- \`${t.id}\`: ${t.title}`);
+  });
+
+  it('answers a trap id with that trap', async () => {
+    const result = await diagnose('gltf-draco-unsupported', []);
+    expect(result.structuredContent).toEqual({
+      matched: true,
+      traps: [{ id: 'gltf-draco-unsupported', title: expect.any(String), matched_symptoms: ['gltf-draco-unsupported'] }],
+    });
+  });
+});
+
 describe('extractSearchTerms', () => {
   it('drops common stopwords and short tokens', () => {
     const terms = extractSearchTerms('TypeError: undefined is not a function at MyComponent (foo.js:12)', 8);
@@ -100,24 +187,5 @@ describe('extractSearchTerms', () => {
 
   it('returns an empty string for text with no usable tokens', () => {
     expect(extractSearchTerms('!!! ??? ...', 8)).toBe('');
-  });
-});
-
-// Regression coverage for the response_format convention (CLAUDE.md: "support
-// a response_format: 'markdown' | 'json' arg... where output is non-trivial")
-// diagnose_error was missing entirely until this fix.
-describe('respond', () => {
-  const structured = { matched: true, traps: ['x'] };
-
-  it('renders the markdown text for response_format "markdown"', () => {
-    const result = respond('markdown', structured, '# some markdown');
-    expect(result.content).toEqual([{ type: 'text', text: '# some markdown' }]);
-    expect(result.structuredContent).toBe(structured);
-  });
-
-  it('renders structuredContent as the text for response_format "json"', () => {
-    const result = respond('json', structured, '# some markdown');
-    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(structured, null, 2) }]);
-    expect(result.structuredContent).toBe(structured);
   });
 });

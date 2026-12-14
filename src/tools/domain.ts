@@ -98,10 +98,14 @@ Args:
     inputSchema: z.object({
       version: z.string().min(1),
     }).strict(),
+    outputSchema: z.object({
+      since:             z.string(),
+      releases_returned: z.number(),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ version }) => {
     const doc = db.getDoc('CHANGELOG');
-    if (!doc) return { content: [{ type: 'text', text: 'CHANGELOG not indexed.' }] };
+    if (!doc) return { content: [{ type: 'text', text: 'CHANGELOG not indexed.' }], isError: true };
 
     const lines = doc.content.split('\n');
     const wantedVersion = version.replace(/^v/, '').trim();
@@ -115,14 +119,14 @@ Args:
     }
 
     if (sections.length === 0) {
-      return { content: [{ type: 'text', text: 'No version headers found in CHANGELOG. The file format may be non-standard.' }] };
+      return { content: [{ type: 'text', text: 'No version headers found in CHANGELOG. The file format may be non-standard.' }], isError: true };
     }
 
     // Find the cutoff section (the one matching wantedVersion)
     const cutoffIdx = sections.findIndex(s => s.version === wantedVersion);
     if (cutoffIdx === -1) {
       const list = sections.slice(0, 10).map(s => `  - ${s.version}`).join('\n');
-      return { content: [{ type: 'text', text: `Version "${wantedVersion}" not found in CHANGELOG.\n\nKnown versions:\n${list}${sections.length > 10 ? `\n  ...and ${sections.length - 10} more` : ''}` }] };
+      return { content: [{ type: 'text', text: `Version "${wantedVersion}" not found in CHANGELOG.\n\nKnown versions:\n${list}${sections.length > 10 ? `\n  ...and ${sections.length - 10} more` : ''}` }], isError: true };
     }
 
     // Return everything from start of file up to (and including) the cutoff section.

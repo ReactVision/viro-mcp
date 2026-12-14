@@ -17,7 +17,9 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { config } from '../../config.js';
 import type { StarterDb, FileRowMeta } from '../db.js';
-import { knownTrapLines, trapsForComponent } from './diagnose.js';
+import { knownTrapLines, knownTrapsSchema, trapsForComponent } from './diagnose.js';
+import { unknownArgument } from './shared.js';
+import { buildComponentIndex, moduleApiKeys } from './scene.js';
 
 const P = config.toolPrefix;
 
@@ -120,6 +122,56 @@ function loadPlatformMatrix(): PlatformMatrix | null {
 
 // ─── Tool registration ───────────────────────────────────────────────────────
 
+// A prop most components take (the React Native view props) is listed once.
+const VIEW_MIN_COMPONENTS = 0.4;
+// A component with at least this share of ViroNode's own props is marked as taking all of them.
+const NODE_COVERAGE = 0.8;
+
+/**
+ * Each component's prop and event names, without the React Native view props most of them take and,
+ * for a component built like ViroNode, without ViroNode's: both listed once.
+ */
+function apiDigest(db: StarterDb, names: string[]) {
+  const index = buildComponentIndex(db);
+  const apis = [...index.entries()].filter(([n]) => !n.endsWith('.web')).map(([, a]) => a);
+  // A navigator is a React Native view and no scene node, so what it shares with most components is the view's.
+  const view = index.get('ViroARSceneNavigator');
+  const common = (pick: (a: (typeof apis)[number]) => { name: string }[]) => {
+    const n = new Map<string, number>();
+    for (const a of apis) for (const p of new Set(pick(a).map(x => x.name))) n.set(p, (n.get(p) ?? 0) + 1);
+    const onView = new Set(view ? pick(view).map(x => x.name) : []);
+    return new Set([...n].filter(([k, c]) => c >= apis.length * VIEW_MIN_COMPONENTS && onView.has(k)).map(([k]) => k));
+  };
+  const viewProps = common(a => a.props);
+  const viewEvents = common(a => a.events);
+  const node = index.get('ViroNode');
+  const nodeProps = (node?.props ?? []).map(p => p.name).filter(p => !viewProps.has(p));
+  const nodeEvents = (node?.events ?? []).map(e => e.name).filter(e => !viewEvents.has(e));
+  const items = new Map<string, { props: string[]; events: string[]; node: boolean; view: boolean; not_node?: string[] }>();
+  for (const name of names) {
+    const api = name.endsWith('.web') ? undefined : index.get(name);
+    if (!api) continue;
+    const props = [...new Set(api.props.map(p => p.name))];
+    const events = [...new Set(api.events.map(e => e.name))];
+    const isNode = nodeProps.length > 0 && nodeProps.filter(p => props.includes(p)).length >= nodeProps.length * NODE_COVERAGE
+      && nodeEvents.every(e => events.includes(e));
+    const isView = [...viewProps].some(p => props.includes(p));
+    items.set(name, {
+      props: props.filter(p => !viewProps.has(p) && !(isNode && nodeProps.includes(p))),
+      events: events.filter(e => !viewEvents.has(e) && !(isNode && nodeEvents.includes(e))),
+      node: isNode,
+      view: isView,
+      ...(isNode && nodeProps.some(p => !props.includes(p)) ? { not_node: nodeProps.filter(p => !props.includes(p)) } : {}),
+    });
+  }
+  const keys = moduleApiKeys(db);
+  return {
+    items,
+    shared: { node_props: nodeProps, node_events: nodeEvents, view_props: [...viewProps].sort(), view_events: [...viewEvents].sort() },
+    modules: { material_keys: keys.material, animation_keys: keys.animation, animated_properties: keys.animated },
+  };
+}
+
 export function registerComponentTools(server: McpServer, db: StarterDb): void {
 
   // ── list_components ──────────────────────────────────────────────────────
@@ -135,7 +187,11 @@ Args:
   - category (string, optional): Filter to one category (case-insensitive).
   - limit (number): Max results (default 200).
   - offset (number): Pagination offset.
-  - response_format ('markdown' | 'json'): Output format (default 'markdown').
+
+  - props (boolean, optional): Also give each component's prop and event names (ViroNode's, which
+    most components take, and React Native's view props listed once), and the keys ViroMaterials and
+    ViroAnimations take: the whole API by name in one result. Types and defaults are in
+    ${P}_get_component_props.
 
 Returns: component names + category + relative file path. Use
 ${P}_get_component to read the source.`,
@@ -143,10 +199,30 @@ ${P}_get_component to read the source.`,
       category:        z.string().optional(),
       limit:           z.number().int().min(1).max(500).default(200),
       offset:          z.number().int().min(0).default(0),
-      response_format: z.enum(['markdown', 'json']).default('markdown'),
+      // A client that keeps the tool list from before this parameter existed sends it as a string.
+      props:           z.union([z.boolean(), z.enum(['true', 'false']).transform(v => v === 'true')]).optional(),
     }).strict(),
+    outputSchema: z.object({
+      total:       z.number(),
+      count:       z.number(),
+      offset:      z.number(),
+      has_more:    z.boolean(),
+      next_offset: z.number().optional(),
+      items:       z.array(z.object({
+        name: z.string(), category: z.string(), file: z.string(),
+        props: z.array(z.string()).optional().describe('With `props`: its own props, without the shared ones it takes.'),
+        events: z.array(z.string()).optional(),
+        node: z.boolean().optional().describe("With `props`: it also takes ViroNode's props and events (`shared.node_props`, `shared.node_events`)."),
+        view: z.boolean().optional().describe("With `props`: it also takes React Native's view props (`shared.view_props`, `shared.view_events`)."),
+        not_node: z.array(z.string()).optional().describe("ViroNode's props this component does not take, when `node` is true."),
+      })),
+      shared: z.object({ node_props: z.array(z.string()), node_events: z.array(z.string()), view_props: z.array(z.string()), view_events: z.array(z.string()) }).optional(),
+      material_keys: z.array(z.string()).optional().describe('What a ViroMaterials.createMaterials material takes.'),
+      animation_keys: z.array(z.string()).optional().describe('What a ViroAnimations.registerAnimations animation takes.'),
+      animated_properties: z.array(z.string()).optional().describe("What an animation's `properties` can change."),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, async ({ category, limit, offset, response_format }) => {
+  }, async ({ category, limit, offset, props }) => {
     // Pull all component-pkg files, then filter to Viro*/Studio*
     const { rows } = db.listFiles({ pkg: 'components', limit: 5000, offset: 0 });
     const components = rows
@@ -169,24 +245,48 @@ ${P}_get_component to read the source.`,
     const slice = filtered.slice(offset, offset + limit);
     const has_more = total > offset + slice.length;
 
+    const digest = props ? apiDigest(db, slice.map(c => c.name)) : null;
+    const items = digest ? slice.map(c => ({ ...c, ...digest.items.get(c.name) })) : slice;
     const payload = {
       total, count: slice.length, offset, has_more,
       ...(has_more ? { next_offset: offset + slice.length } : {}),
-      items: slice,
+      items,
+      ...(digest ? { shared: digest.shared, ...digest.modules } : {}),
     };
-
-    if (response_format === 'json') {
-      return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }], structuredContent: payload };
-    }
 
     const byCategory: Record<string, string[]> = {};
     for (const c of slice) (byCategory[c.category] ??= []).push(c.name);
 
-    const lines: string[] = [`# ViroReact Components — ${total} total${category ? ` (${category})` : ''}\n`];
+    const lines: string[] = [`# ViroReact Components: ${total} total${category ? ` (${category})` : ''}\n`];
     for (const [cat, names] of Object.entries(byCategory).sort()) {
       lines.push(`## ${cat} (${names.length})`);
-      lines.push(names.join(', '));
+      if (digest) {
+        for (const n of names) {
+          const d = digest.items.get(n);
+          // The web renderer's own files; its extra props are in get_component_props.
+          if (!d) { if (!n.endsWith('.web')) lines.push(`- ${n}`); continue; }
+          const also = [d.node ? 'node' : '', d.view ? 'view' : ''].filter(Boolean);
+          const own = d.props.length ? d.props.join(', ') : 'no props of its own';
+          const except = d.not_node ? `; not ${d.not_node.join(', ')}` : '';
+          lines.push(`- ${n}${also.length ? ` (+ ${also.join(', ')}${except})` : ''}: ${own}${d.events.length ? `; events: ${d.events.join(', ')}` : ''}`);
+        }
+      } else {
+        lines.push(names.join(', '));
+      }
       lines.push('');
+    }
+    if (digest) {
+      lines.push(
+        `## (+ node): ViroNode's props and events`, `${digest.shared.node_props.join(', ')}; events: ${digest.shared.node_events.join(', ')}`, '',
+        `## (+ view): React Native's view props`, `${digest.shared.view_props.join(', ')}; events: ${digest.shared.view_events.join(', ')}`, '',
+      );
+      if (digest.modules.material_keys.length) lines.push(`## ViroMaterials.createMaterials keys`, digest.modules.material_keys.join(', '), '');
+      if (digest.modules.animation_keys.length) {
+        lines.push(`## ViroAnimations.registerAnimations keys`, digest.modules.animation_keys.join(', '));
+        if (digest.modules.animated_properties.length) lines.push(`properties: ${digest.modules.animated_properties.join(', ')}`);
+        lines.push('');
+      }
+      lines.push(`_Types, defaults and descriptions: ${P}_get_component_props._`);
     }
     if (has_more) lines.push(`_Showing ${slice.length} of ${total}. Use offset=${offset + slice.length} for more._`);
     lines.push(`\n_Use ${P}_get_component to read the source of one component._`);
@@ -210,6 +310,14 @@ Returns: full source with category + file path metadata.`,
     inputSchema: z.object({
       name: z.string().min(1),
     }).strict(),
+    outputSchema: z.object({
+      name:     z.string(),
+      category: z.string(),
+      path:     z.string(),
+      size:     z.number().describe('Bytes.'),
+      source:   z.string(),
+      known_traps: knownTrapsSchema.optional(),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ name }) => {
     const cleaned = name.replace(/\.(tsx|ts|jsx|js)$/i, '').trim();
@@ -239,7 +347,7 @@ Returns: full source with category + file path metadata.`,
       if (fuzzy.length === 1) match = fuzzy[0]!.row;
       else if (fuzzy.length > 1) {
         const list = fuzzy.slice(0, 12).map(f => `  - ${f.basename}`).join('\n');
-        return { content: [{ type: 'text', text: `Multiple component matches for "${name}":\n${list}\n\nBe more specific.` }] };
+        return { content: [{ type: 'text', text: `Multiple component matches for "${name}":\n${list}\n\nBe more specific.` }], isError: true };
       }
     }
 
@@ -250,17 +358,18 @@ Returns: full source with category + file path metadata.`,
         .slice(0, 8);
       return {
         content: [{ type: 'text', text: `Component "${name}" not found.${suggestions.length ? `\n\nDid you mean: ${suggestions.join(', ')}` : ''}\n\nUse ${P}_list_components to see the full catalog.` }],
+        isError: true,
       };
     }
 
     const file = db.getFile(match.path);
     if (!file || file === 'multiple') {
-      return { content: [{ type: 'text', text: `Could not read ${match.path}.` }] };
+      return { content: [{ type: 'text', text: `Could not read ${match.path}.` }], isError: true };
     }
 
     const componentName = baseNameNoExt(file.path);
     const category = getCategory(componentName);
-    const header = `// ${componentName} — ${category}\n// ${file.path}  (${Math.round(file.size / 1024)} KB)\n\n`;
+    const header = `// ${componentName} (${category})\n// ${file.path}  (${Math.round(file.size / 1024)} KB)\n\n`;
     const traps = trapsForComponent(componentName);
     const trapText = traps.length ? `\n${knownTrapLines(componentName).join('\n')}` : '';
     return {
@@ -278,36 +387,35 @@ Returns: full source with category + file path metadata.`,
     description: `Returns the curated platform-support matrix for ViroReact features across iOS (ARKit), Android (ARCore), Meta Quest (OpenXR), and Apple visionOS.
 
 Args:
-  - platform (optional): Filter to one of "ios" | "android" | "quest" | "visionos". Omit to see the full matrix.
-  - response_format: "markdown" (default) | "json"`,
-    inputSchema: z.strictObject({
+  - platform (optional): Filter to one of "ios" | "android" | "quest" | "visionos". Omit to see the full matrix.`,
+    inputSchema: z.object({
       platform:        z.enum(['ios', 'android', 'quest', 'visionos']).optional(),
-      response_format: z.enum(['markdown', 'json']).default('markdown'),
       // `features` and a plural `platforms` were the observed guesses. Neither
       // is a rename: there is no per-feature filter, and `platform` is single.
-    }, { error: (iss) => iss.code === 'unrecognized_keys' ? `Unknown argument. ${P}_get_platform_matrix takes only an optional \`platform\` (one of ios, android, quest, visionos) and \`response_format\`. It has no per-feature or per-component filter: omit \`platform\` to get every feature row on every platform. To check the components a scene uses, call ${P}_validate_scene with the scene as \`tsx\`.` : undefined }),
+    }, { error: unknownArgument(`Unknown argument. ${P}_get_platform_matrix takes only an optional \`platform\` (one of ios, android, quest, visionos). It has no per-feature or per-component filter: omit \`platform\` to get every feature row on every platform. To check the components a scene uses, call ${P}_validate_scene with the scene as \`tsx\`.`) }).strict(),
+    outputSchema: z.object({
+      platforms: z.array(z.string()),
+      features:  z.array(
+        z.object({ feature: z.string(), notes: z.string() })
+          .catchall(z.boolean())
+          .describe('One key per platform in `platforms`: true where the feature is supported.'),
+      ),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, async ({ platform, response_format }) => {
+  }, async ({ platform }) => {
     const matrix = loadPlatformMatrix();
     if (!matrix) {
-      return { content: [{ type: 'text', text: 'Platform matrix not found. Expected data/platform-matrix.json.' }] };
+      return { content: [{ type: 'text', text: 'Platform matrix not found. Expected data/platform-matrix.json.' }], isError: true };
     }
 
     const platforms = platform ? [platform] : matrix.platforms;
+    const features = matrix.features.map(f => ({
+      feature: f.feature,
+      ...Object.fromEntries(platforms.map(p => [p, !!f.support[p]])),
+      notes: f.notes,
+    }));
 
-    if (response_format === 'json') {
-      const features = matrix.features.map(f => ({
-        feature: f.feature,
-        ...Object.fromEntries(platforms.map(p => [p, !!f.support[p]])),
-        notes: f.notes,
-      }));
-      return {
-        content: [{ type: 'text', text: JSON.stringify({ platforms, features }, null, 2) }],
-        structuredContent: { platforms, features },
-      };
-    }
-
-    const lines: string[] = [`# ViroReact — Platform Compatibility\n`];
+    const lines: string[] = [`# ViroReact Platform Compatibility\n`];
 
     if (platforms.length > 1) {
       lines.push(`| Feature | ${platforms.map(p => matrix.platform_labels[p] ?? p).join(' | ')} | Notes |`);
@@ -322,11 +430,11 @@ Args:
       const supported   = matrix.features.filter(f => f.support[p]);
       const unsupported = matrix.features.filter(f => !f.support[p]);
       lines.push('### ✅ Supported');
-      for (const f of supported)   lines.push(`- **${f.feature}**${f.notes ? ` — ${f.notes}` : ''}`);
+      for (const f of supported)   lines.push(`- **${f.feature}**${f.notes ? `: ${f.notes}` : ''}`);
       lines.push('\n### ❌ Not supported');
       for (const f of unsupported) lines.push(`- ${f.feature}`);
     }
 
-    return { content: [{ type: 'text', text: lines.join('\n') }] };
+    return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: { platforms, features } };
   });
 }

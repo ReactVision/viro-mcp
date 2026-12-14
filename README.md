@@ -111,7 +111,7 @@ Every tool is prefixed `reactviro_`. The tools below are all in this repository;
 
 **Components and API**
 
-- `list_components`, `get_component`: the component catalog, with forgiving name lookup (`"Box"` finds `ViroBox`)
+- `list_components`, `get_component`: the component catalog, with forgiving name lookup (`"Box"` finds `ViroBox`). `list_components` with `props: true` gives every component's prop and event names and the keys `ViroMaterials` and `ViroAnimations` take: the whole API by name in one result
 - `get_component_props`, `list_props`: props and event signatures extracted from the TypeScript source, including JSDoc and `@since`. `get_component_props` and `get_component` also show a component's known traps, and `get_component_props` its doc comment, with any required setup in full
 - `get_platform_matrix`: what works on iOS, Android, Meta Quest and visionOS
 - `changelog_since`: what changed since a version. The lighting model, physics body type, animation easing and shader modifier catalogs are docs read with `get_docs`
@@ -120,11 +120,11 @@ Every tool is prefixed `reactviro_`. The tools below are all in this repository;
 
 - `search`, `list_files`, `get_file`, `get_docs`: hybrid full-text and semantic search over components, docs and examples
 - `get_overview`, `find_symbol`, `find_native_bridge`: find your way around the codebase
-- `list_examples`, `get_example`: real AR scenes from the ViroReact showcase app, filterable by the component they use
+- `list_examples`, `get_example`: feature demos from the ViroReact showcase app, plus viro's scene templates and samples built on its UI kit (`get_example` with `"ui-kit"` returns the kit's source), filterable by the component they use and by tags read from the APIs they call
 
 **Scenes**
 
-- `validate_scene`: lint TSX against the extracted prop schemas and value types, warn about common AR and physics mistakes (an unwired `ViroARPlaneSelector`, text too small to read, thin or scaled colliders, a constant `velocity`), report what the target platforms do not support, and list the assets it needs
+- `validate_scene`: lint TSX against the extracted prop schemas and value types, flag imports, `ViroMaterials` keys and `ViroAnimations` properties ViroReact does not have and children a native bridge refuses, warn about common AR and physics mistakes (an unwired `ViroARPlaneSelector`, text too small, blurry or clipped, untextured surfaces, thin or scaled colliders, a constant `velocity`), report what the target platforms do not support, and list the assets it needs
 - `diagnose_error`: match an error or stack trace against curated known issues
 
 **Only on the hosted server**
@@ -147,6 +147,8 @@ npm run dev              # http://127.0.0.1:3000/viro
 
 The indexer reads a `ViroWorkspace` checkout containing [`viro`](https://github.com/ReactVision/viro) and, if present, its `docs`, `showcase`, `react-viro-onnx` and `react-viro-face-tracking` siblings; anything missing is skipped. By default it looks two directories above the working directory, so clone this repository into `ViroWorkspace/`, or set `PROJECT_DIR` to the folder that contains `ViroWorkspace`. Component props and events are extracted with the TypeScript compiler API at index time; nothing is parsed at query time.
 
+`list_examples`, `get_example` and `validate_scene` also read `vendor/examples`, which is not committed: viro's scene templates and samples (`examples/scenes`) and its UI kit (`components/UI`), copied with viro's `LICENSE`. Run `npm run vendor:examples` to write it from the viro checkout beside this repository (`VIRO_DIR` to name another). Without it the examples tools list the indexed showcase examples only, and the tests that need it are skipped.
+
 The local server has no authentication and no metering, and binds to `127.0.0.1`. Point any MCP client at `http://127.0.0.1:3000/viro`. Every variable is documented in [`.env.example`](.env.example).
 
 ```bash
@@ -161,6 +163,7 @@ npm run build && npm start
 - `indexer/`: walks the source, extracts the API surface, writes SQLite + FTS5 (plus embeddings when `AI_GATEWAY_URL` and `AI_GATEWAY_KEY` are set).
 - `src/tools/`: one module per tool group; `custom.ts` wires them up.
 - `data/`: curated knowledge edited by hand (platform matrix, known issues, AR domain reference). No re-index needed after editing.
+- `vendor/examples/` (not committed): viro's templates, samples and UI kit, written by `npm run vendor:examples`. Edit them in viro, not here.
 
 ### Contributing
 

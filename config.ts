@@ -102,7 +102,7 @@ export const config = {
   globalSkipDirs: new Set([
     'node_modules', 'dist', 'build', '.git',
     '__tests__', '__mocks__', 'coverage',
-    'ios', 'android',                 // native code lives in the reactvision-platform MCP
+    'ios', 'android',                 // native code is not indexed
     '.next', 'out',
   ]),
 
@@ -136,6 +136,7 @@ export const config = {
     'ViroWorkspace/docs/ViroCameraTexture.md',
     'ViroWorkspace/docs/PLATFORM_EXTENSIONS.md',
     'ViroWorkspace/docs/VPS_LITE.md',
+    'ViroWorkspace/docs/VPS_ADVANCED.md',
     'ViroWorkspace/docs/AR_SESSION_RECORDING.md',
     'ViroWorkspace/docs/web/README.md',
     'ViroWorkspace/docs/web/INTEGRATION.md',
@@ -147,7 +148,9 @@ export const config = {
     // Creating a visionOS app: the template that scaffolds `visionos/`, and the
     // React Native fork it builds against.
     'ViroWorkspace/visionos-template/README.md',
+    'ViroWorkspace/visionos-template/CHANGELOG.md',
     'ViroWorkspace/react-native-visionos/README.md',
+    'ViroWorkspace/react-native-visionos/CHANGELOG.md',
     'ViroWorkspace/virocore/RELEASE_NOTES.md',
     'ViroWorkspace/viro-web-renderer/RELEASE_NOTES.md',
   ],
@@ -187,7 +190,7 @@ Indexed packages:
                    react-viro-onnx/package.json + README,
                    react-viro-face-tracking/package.json + README.
 
-Out of scope of this MCP (use reactvision-platform MCP instead):
+Not indexed by this server (native iOS and Android sources):
   - Native C++ render engine (virocore)
   - Java/Kotlin view managers, ObjC bridges
   - SLAM, ReactVisionCCA cloud-anchor service

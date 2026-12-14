@@ -14,6 +14,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { config } from '../../config.js';
 import type { StarterDb } from '../db.js';
+import { searchHitSchema } from './shared.js';
 
 const P = config.toolPrefix;
 
@@ -57,6 +58,8 @@ export interface TrapMatch { trap: KnownTrap; matchedSymptoms: string[] }
 
 export function matchTraps(errorText: string, traps: KnownTrap[]): TrapMatch[] {
   const lower = errorText.toLowerCase();
+  const byId = traps.find((t) => t.id.toLowerCase() === lower.trim());
+  if (byId) return [{ trap: byId, matchedSymptoms: [byId.id] }];
   const matches: TrapMatch[] = [];
   for (const trap of traps) {
     const matchedSymptoms = trap.symptoms.filter((s) => lower.includes(s.toLowerCase()));
@@ -66,6 +69,9 @@ export function matchTraps(errorText: string, traps: KnownTrap[]): TrapMatch[] {
   // is a more specific hit than one matching only its most generic one.
   return matches.sort((a, b) => b.matchedSymptoms.length - a.matchedSymptoms.length);
 }
+
+export const knownTrapsSchema = z.array(z.object({ id: z.string(), title: z.string() }))
+  .describe(`Known traps for this component. Pass one's id to ${P}_diagnose_error as error_text for its cause and fix.`);
 
 export function trapsForComponent(component: string, traps: KnownTrap[] = loadTraps()): KnownTrap[] {
   return traps.filter((t) => t.components?.includes(component));
@@ -78,7 +84,7 @@ export function knownTrapLines(component: string, traps: KnownTrap[] = loadTraps
   return [
     `\n## Known traps\n`,
     ...matched.map((t) => `- **${t.title}** (\`${t.id}\`). ${t.fix}`),
-    `\n_${P}_diagnose_error, given the error or what you see, returns a trap's cause._`,
+    `\n_${P}_diagnose_error with a trap's id as error_text gives its cause._`,
   ];
 }
 
@@ -99,15 +105,8 @@ export function extractSearchTerms(errorText: string, limit: number): string {
   return terms.join(' ');
 }
 
-/** response_format: 'json' returns the same structuredContent as the sole content block, instead of the markdown rendering. */
-export function respond(responseFormat: 'markdown' | 'json', structuredContent: Record<string, unknown>, markdownText: string) {
-  return {
-    content: [{
-      type: 'text' as const,
-      text: responseFormat === 'json' ? JSON.stringify(structuredContent, null, 2) : markdownText,
-    }],
-    structuredContent,
-  };
+function respond(structuredContent: Record<string, unknown>, markdownText: string) {
+  return { content: [{ type: 'text' as const, text: markdownText }], structuredContent };
 }
 
 export function registerDiagnoseTools(server: McpServer, db: StarterDb): void {
@@ -119,15 +118,22 @@ Falls back to a full-text search of the indexed docs/changelog when nothing in t
 
 This is a starting point, not a certainty: a match means the symptom text overlaps a known issue, not that it's confirmed to be the same root cause in your case — check the explanation against what you're actually seeing.
 
+When nothing matches, the result lists every known trap; passing a trap's id as error_text returns that trap.
+
 Args:
-  - error_text: the error message, exception, or crash log to diagnose.
-  - response_format: "markdown" (default) | "json"`,
+  - error_text: the error message, exception, or crash log to diagnose.`,
     inputSchema: z.object({
       error_text: z.string().min(1),
-      response_format: z.enum(['markdown', 'json']).default('markdown'),
     }).strict(),
+    outputSchema: z.object({
+      matched: z.boolean(),
+      traps: z.array(z.object({ id: z.string(), title: z.string(), matched_symptoms: z.array(z.string()) })),
+      search_hits: z.array(searchHitSchema).optional().describe('Docs and changelog mentions, when no trap matched.'),
+      known_traps: z.array(z.object({ id: z.string(), title: z.string() })).optional()
+        .describe('Every known trap, when no trap matched. Pass one\'s id as error_text to get its cause and fix.'),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, async ({ error_text, response_format }) => {
+  }, async ({ error_text }) => {
     const traps = loadTraps();
     const matches = matchTraps(error_text, traps);
 
@@ -140,7 +146,7 @@ Args:
         lines.push(`\n**Fix:** ${trap.fix}`);
         lines.push(`\n_Affects: ${trap.affects.join(', ')} · Source: ${trap.source}_\n`);
       }
-      return respond(response_format, {
+      return respond({
         matched: true,
         traps: matches.map((m) => ({ id: m.trap.id, title: m.trap.title, matched_symptoms: m.matchedSymptoms })),
       }, lines.join('\n'));
@@ -150,12 +156,16 @@ Args:
     // tokens pulled from the error text.
     const searchTerms = extractSearchTerms(error_text, 8);
     const hits = searchTerms ? db.search({ query: searchTerms, limit: 8 }) : [];
+    const known_traps = traps.map((t) => ({ id: t.id, title: t.title }));
+    const trapList = [
+      `\nNo symptom text matched a known trap. If one of these fits, call ${P}_diagnose_error again with that trap's id as error_text to get its cause and fix.\n`,
+      ...known_traps.map((t) => `- \`${t.id}\`: ${t.title}`),
+    ].join('\n');
 
     if (hits.length === 0) {
       return respond(
-        response_format,
-        { matched: false, traps: [], search_hits: [] },
-        `No known trap matched, and nothing relevant found in the indexed docs/changelog for: "${searchTerms || error_text.slice(0, 80)}".\n\nThis might be a new issue — ${P}_search / ${P}_get_docs can dig further, or ${P}_validate_scene / ${P}_render_scene if this came from a generated scene.`,
+        { matched: false, traps: [], search_hits: [], known_traps },
+        `No known trap matched, and nothing relevant found in the indexed docs/changelog for: "${searchTerms || error_text.slice(0, 80)}".\n\nThis might be a new issue: ${P}_search / ${P}_get_docs can dig further, or ${P}_validate_scene if this came from a generated scene.\n${trapList}`,
       );
     }
 
@@ -166,6 +176,7 @@ Args:
     for (const h of hits) {
       lines.push(`- **${h.path}:${h.line}** (${h.pkg}) — \`${h.text}\``);
     }
-    return respond(response_format, { matched: false, traps: [], search_hits: hits }, lines.join('\n'));
+    lines.push(trapList);
+    return respond({ matched: false, traps: [], search_hits: hits, known_traps }, lines.join('\n'));
   });
 }

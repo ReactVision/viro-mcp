@@ -9,11 +9,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import ts from 'typescript';
-import { readFileSync, existsSync } from 'fs';
-import { join, dirname } from 'path';
+import { readFileSync, readdirSync, existsSync } from 'fs';
+import { join, dirname, posix, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { config } from '../../config.js';
 import type { StarterDb } from '../db.js';
+import { unknownArgument, whenMissing } from './shared.js';
 import { loadTraps } from './diagnose.js';
 
 const P = config.toolPrefix;
@@ -42,6 +43,8 @@ interface PlatformMatrix {
 interface ComponentFeatureMap {
   components: Record<string, string[]>;
   props:      Record<string, string[]>;
+  /** Studio scene features ("function:TAKE_PHOTO", "image_trigger", "gaze_binding") -> matrix rows. */
+  studio?:    Record<string, string[] | string>;
 }
 
 // ─── Static data loaders ──────────────────────────────────────────────────────
@@ -106,6 +109,7 @@ interface JsxUsage {
   attrs:  { name: string; value: string; line: number; expr?: ts.Expression }[];
   /** Raw text of any spread attributes (we can't validate these). */
   spreads: string[];
+  node:   ts.JsxOpeningLikeElement;
 }
 
 /** Strips the shared "Viro"/"Studio" prefix so name-similarity comparisons aren't dominated by it. */
@@ -138,7 +142,7 @@ function walkJsx(source: ts.SourceFile, visit: (u: JsxUsage) => void): void {
             spreads.push(a.expression.getText(source));
           }
         }
-        visit({ tag, line: lineCol.line + 1, attrs, spreads });
+        visit({ tag, line: lineCol.line + 1, attrs, spreads, node: n });
       }
     }
     ts.forEachChild(n, visitNode);
@@ -170,6 +174,10 @@ function locallyBoundNames(source: ts.SourceFile): Set<string> {
         } else if (named && ts.isNamespaceImport(named)) {
           bound.add(named.name.text);
         }
+      } else if (n.importClause?.namedBindings && ts.isNamedImports(n.importClause.namedBindings)) {
+        // The UI kit's components are viro's, but the index has no props for them: they are not checked as Viro elements.
+        const kit = new Set(kitExportNames());
+        for (const el of n.importClause.namedBindings.elements) if (kit.has((el.propertyName ?? el.name).text)) bound.add(el.name.text);
       }
     } else if (
       (ts.isFunctionDeclaration(n) || ts.isClassDeclaration(n)) &&
@@ -219,7 +227,7 @@ export function unknownComponentsIn(tsx: string, db: StarterDb): UnknownComponen
   } catch {
     return [];
   }
-  const components = buildComponentIndex(db);
+  const components = knownComponentNames(db);
   const bound = locallyBoundNames(source);
   const seen = new Set<string>();
   const unknown: UnknownComponent[] = [];
@@ -228,31 +236,11 @@ export function unknownComponentsIn(tsx: string, db: StarterDb): UnknownComponen
     if (!u.tag.startsWith('Viro') && !u.tag.startsWith('Studio')) return;
     if (components.has(u.tag) || bound.has(u.tag) || seen.has(u.tag)) return;
     seen.add(u.tag);
-    const suggestion = suggestComponent(u.tag, components.keys());
+    const suggestion = suggestComponent(u.tag, components);
     unknown.push({ tag: u.tag, line: u.line, ...(suggestion ? { suggestion } : {}) });
   });
 
   return unknown;
-}
-
-const SCENE_NAVIGATOR_TAGS = ['ViroARSceneNavigator', 'Viro3DSceneNavigator', 'ViroVRSceneNavigator'];
-
-/**
- * `mounted` is the navigator JSX tags in source order; `referenced` is every
- * navigator identifier that appears at all (imports, aliases), the looser test
- * to apply before refusing a scene outright.
- */
-export function sceneNavigatorsIn(tsx: string): { mounted: string[]; referenced: Set<string> } {
-  const source = parseTsx(tsx);
-  const mounted: string[] = [];
-  const referenced = new Set<string>();
-  walkJsx(source, (u) => { if (SCENE_NAVIGATOR_TAGS.includes(u.tag)) mounted.push(u.tag); });
-  const visitNode = (n: ts.Node): void => {
-    if (ts.isIdentifier(n) && SCENE_NAVIGATOR_TAGS.includes(n.text)) referenced.add(n.text);
-    ts.forEachChild(n, visitNode);
-  };
-  ts.forEachChild(source, visitNode);
-  return { mounted, referenced };
 }
 
 function walkRequires(source: ts.SourceFile, visit: (path: string, line: number) => void): void {
@@ -299,6 +287,34 @@ function readIndexMeta<T>(db: StarterDb, key: string): T | null {
   } catch {
     return null;
   }
+}
+
+/** The keys a ViroMaterials material, a ViroAnimations animation and its `properties` take, from the index; empty when it predates them. */
+export function moduleApiKeys(db: StarterDb): { material: string[]; animation: string[]; animated: string[] } {
+  const aliases = readIndexMeta<Record<string, TypeAlias>>(db, 'type_aliases') ?? {};
+  const membersOf = (name: string) => {
+    const a = aliases[name];
+    return a?.kind === 'object' ? a.members : {};
+  };
+  const animation = membersOf('ViroRegisterableAnimation');
+  return {
+    material: Object.keys(membersOf('ViroMaterial')).length ? [...new Set([...Object.keys(membersOf('ViroMaterial')), ...MATERIAL_KEYS_NOT_TYPED])] : [],
+    animation: Object.keys(animation),
+    animated: Object.keys((animation['properties'] ? objectTypeMembers(animation['properties']) : null) ?? {}),
+  };
+}
+
+/**
+ * Every component file's name, not only those the indexer found props in: an
+ * index built before it learned ViroBase's common props has none for ViroBox,
+ * ViroNode or ViroPortal, which declare no props of their own.
+ */
+function knownComponentNames(db: StarterDb, index = buildComponentIndex(db)): Set<string> {
+  const names = new Set(index.keys());
+  for (const row of db.listFiles({ pkg: 'components', limit: 100_000, offset: 0 }).rows) {
+    names.add((row.path.split('/').pop() ?? row.path).replace(/\.(tsx|ts|jsx|js)$/i, ''));
+  }
+  return names;
 }
 
 export function buildComponentIndex(db: StarterDb): Map<string, ComponentApi> {
@@ -484,6 +500,192 @@ function valueProblem(e: ts.Expression, shape: ValueShape, aliases: Map<string, 
 // virocore VROText.h: kTextPointToWorldScale, 1 cm per font point before the node's scale.
 const TEXT_METRES_PER_POINT = 0.01;
 const VIRO_TEXT_DEFAULT_FONT_SIZE = 18;
+// Below this a glyph has too few pixels to stay sharp at a label's size.
+const TEXT_SHARP_FONT_SIZE = 30;
+// A portrait phone's 852 px span about 67 degrees in AR; a 3D scene's default camera spans 90 degrees
+// (virocore kFovMonoMajor). Text faces the camera in the middle of the view, where a metre seen from 1 m
+// covers the fewest pixels: 426 / tan(half the view), about 644 px in AR and 426 px in 3D. Capitals are
+// about 0.7 of the font size, and 10 px is the smallest a caption reads at. Text is judged at 2 m, the
+// near edge of where a scene usually puts content.
+const pxPerMetreAt1m = (longAxisFovDeg: number) => 426 / Math.tan(longAxisFovDeg * Math.PI / 360);
+const THREE_D_ROOTS = new Set(['ViroScene', 'ViroVRSceneNavigator', 'Viro3DSceneNavigator']);
+const AR_ROOTS = new Set(['ViroARScene', 'ViroARSceneNavigator']);
+const CAP_HEIGHT = 0.7;
+const READABLE_CAP_PX = 10;
+const TEXT_CHECK_DISTANCE_M = 2;
+// Text on an image marker, where the file cannot say how far it is: a print is looked at from about a metre.
+const TEXT_ON_PRINT_DISTANCE_M = 1;
+// fontSize x scale per metre of distance for 10 px capitals, rounded up to one decimal.
+const perMetreRule = (px: number) => Math.ceil(READABLE_CAP_PX / (CAP_HEIGHT * TEXT_METRES_PER_POINT * px) * 10) / 10;
+export const TEXT_RULE_AR = perMetreRule(pxPerMetreAt1m(67));
+export const TEXT_RULE_3D = perMetreRule(pxPerMetreAt1m(90));
+
+const SCENE_ROOTS = new Set(['ViroARScene', 'ViroScene']);
+
+function literalAttr(el: ts.JsxOpeningLikeElement, name: string, consts: Map<string, ts.Expression>): { present: boolean; value: number[] | null } {
+  const attr = el.attributes.properties.find(a => ts.isJsxAttribute(a) && ts.isIdentifier(a.name) && a.name.text === name);
+  if (!attr || !ts.isJsxAttribute(attr)) return { present: false, value: null };
+  const init = attr.initializer;
+  const expr = init && ts.isJsxExpression(init) ? init.expression : undefined;
+  return { present: true, value: expr ? numbersIn(expr, consts) : null };
+}
+
+function literalAttrNumber(el: ts.JsxOpeningLikeElement, name: string, consts: Map<string, ts.Expression>): number | null {
+  const attr = el.attributes.properties.find(a => ts.isJsxAttribute(a) && ts.isIdentifier(a.name) && a.name.text === name);
+  const init = attr && ts.isJsxAttribute(attr) ? attr.initializer : undefined;
+  const expr = init && ts.isJsxExpression(init) ? init.expression : undefined;
+  return expr ? literalNumber(resolveConst(expr, consts)) : null;
+}
+
+/** literalNumbers, with each element also read through `consts`: `[s, s, s]` where s is a const or a bound prop. */
+function numbersIn(e: ts.Expression, consts: Map<string, ts.Expression>): number[] | null {
+  const r = resolveConst(e, consts);
+  if (!ts.isArrayLiteralExpression(r) || r.elements.length === 0) return null;
+  const out: number[] = [];
+  for (const el of r.elements) {
+    const n = ts.isSpreadElement(el) || ts.isOmittedExpression(el) ? null : literalNumber(resolveConst(el, consts));
+    if (n === null) return null;
+    out.push(n);
+  }
+  return out;
+}
+
+/**
+ * Where a text is drawn: the product of the literal y scales of the JSX elements around it (unknown ones count
+ * as 1), and its position from the camera's start when every position up to the scene root is a literal and
+ * nothing on the way is anchored to something the camera finds (a plane, an image). Rotations are ignored, so
+ * the distance is approximate. Inside an in-file component the walk goes on at each place it is used, with the
+ * props written there (or the defaults) standing in for its parameters, so one text can be placed several ways.
+ */
+interface TextFrame { pos: number[] | null; scale: number; known: boolean; env: Map<string, ts.Expression>; usedAt?: number; root?: string; onPrint?: boolean }
+
+// viro components/UI/ViroUIConstants.ts READ_AT: the distance a ViroUICard is drawn to be read from.
+const KIT_READ_AT = 2.2;
+const MAX_COMPONENT_DEPTH = 3;
+const MAX_COMPONENT_USES = 8;
+const MAX_TEXT_FRAMES = 32;
+const componentUses = new WeakMap<ts.SourceFile, Map<string, ts.JsxOpeningLikeElement[]>>();
+
+/** The first MAX_COMPONENT_USES elements of the file named `name`, found once per file. */
+function usesOf(source: ts.SourceFile, name: string): ts.JsxOpeningLikeElement[] {
+  let byName = componentUses.get(source);
+  if (!byName) componentUses.set(source, (byName = new Map()));
+  let uses = byName.get(name);
+  if (!uses) {
+    const found: ts.JsxOpeningLikeElement[] = [];
+    const visit = (n: ts.Node): void => {
+      if (found.length >= MAX_COMPONENT_USES) return;
+      if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && getJsxTag(n) === name) found.push(n);
+      ts.forEachChild(n, visit);
+    };
+    visit(source);
+    byName.set(name, (uses = found));
+  }
+  return uses;
+}
+
+/** The nearest JSX element around `el`, or the in-file component `el` is the top of. */
+function jsxParent(el: ts.JsxOpeningLikeElement): { parent: ts.JsxOpeningLikeElement } | { component: { name: string; fn: ts.SignatureDeclaration } } | null {
+  const self = ts.isJsxOpeningElement(el) ? el.parent : el;
+  for (let p: ts.Node | undefined = self.parent; p; p = p.parent) {
+    if (ts.isJsxElement(p)) return { parent: p.openingElement };
+    if (ts.isFunctionDeclaration(p) || ts.isArrowFunction(p) || ts.isFunctionExpression(p)) {
+      const name = ts.isFunctionDeclaration(p) ? p.name?.text
+        : ts.isVariableDeclaration(p.parent) && ts.isIdentifier(p.parent.name) ? p.parent.name.text : undefined;
+      // A callback (items.map(...)) has no name of its own and stays inside the JSX around it.
+      if (name && /^[A-Z]/.test(name)) return { component: { name, fn: p } };
+    }
+  }
+  return null;
+}
+
+/** `env` plus a component's destructured props, bound to what `use` writes for them or to their defaults. */
+function bindProps(fn: ts.SignatureDeclaration, use: ts.JsxOpeningLikeElement, env: Map<string, ts.Expression>): Map<string, ts.Expression> {
+  const bound = new Map(env);
+  const first = fn.parameters[0];
+  if (!first || !ts.isObjectBindingPattern(first.name)) return bound;
+  for (const b of first.name.elements) {
+    if (!ts.isIdentifier(b.name)) continue;
+    const key = b.propertyName && ts.isIdentifier(b.propertyName) ? b.propertyName.text : b.name.text;
+    const attr = use.attributes.properties.find(a => ts.isJsxAttribute(a) && ts.isIdentifier(a.name) && a.name.text === key);
+    const init = attr && ts.isJsxAttribute(attr) ? attr.initializer : undefined;
+    const value = init ? (ts.isJsxExpression(init) ? init.expression : init) : b.initializer;
+    if (value) bound.set(b.name.text, value);
+    else bound.delete(b.name.text);
+  }
+  return bound;
+}
+
+/** The frames `el`'s own position and scale are applied in: one per way the file places it. */
+function textFrames(el: ts.JsxOpeningLikeElement, env: Map<string, ts.Expression>, source: ts.SourceFile, depth = 0): TextFrame[] {
+  const own = getJsxTag(el) ?? '';
+  if (SCENE_ROOTS.has(own)) return [{ pos: [0, 0, 0], scale: 1, known: false, env, root: own }];
+  const up = jsxParent(el);
+  if (up && 'parent' in up) {
+    const parent = up.parent;
+    const tag = getJsxTag(parent) ?? '';
+    return textFrames(parent, env, source, depth).map((f) => {
+      if (SCENE_ROOTS.has(tag)) return f;
+      const p = literalAttr(parent, 'position', f.env);
+      let s = literalAttr(parent, 'scale', f.env);
+      // A component (the kit's ViroUICard) may take one number for all three axes; a Viro node may not.
+      if (s.present && !s.value && (!tag.startsWith('Viro') || tag.startsWith('ViroUI'))) {
+        const n = literalAttrNumber(parent, 'scale', f.env);
+        if (n !== null) s = { present: true, value: [n] };
+      }
+      let sv = s.value ? Math.abs(s.value[1] ?? s.value[0]!) : null;
+      let unreadable = s.present && !s.value;
+      // The kit's ViroUICard scales itself by readFrom / KIT_READ_AT, on top of its scale.
+      if (tag === 'ViroUICard' && literalAttr(parent, 'readFrom', f.env).present) {
+        const r = literalAttrNumber(parent, 'readFrom', f.env);
+        if (r === null) unreadable = true;
+        else sv = (sv ?? 1) * Math.abs(r) / KIT_READ_AT;
+      }
+      const pos = f.pos && !tag.startsWith('ViroAR') && !(p.present && !p.value) && !unreadable
+        ? f.pos.map((v, i) => v + (p.value?.[i] ?? 0) * f.scale)
+        : null;
+      return { ...f, pos, scale: f.scale * (sv ?? 1), known: f.known || sv !== null, onPrint: f.onPrint || tag === 'ViroARImageMarker' };
+    });
+  }
+  if (up && depth < MAX_COMPONENT_DEPTH) {
+    const uses = usesOf(source, up.component.name);
+    if (uses.length) {
+      return uses.flatMap((use) => textFrames(use, env, source, depth + 1).map((f) => ({
+        ...f,
+        env: bindProps(up.component.fn, use, f.env),
+        usedAt: f.usedAt ?? source.getLineAndCharacterOfPosition(use.getStart(source)).line + 1,
+      }))).slice(0, MAX_TEXT_FRAMES);
+    }
+  }
+  return [{ pos: null, scale: 1, known: false, env }];
+}
+
+/** The keys a JSX element gets from `{...helper(args)}` spreads of in-file arrow helpers or object literals, each with the scope to read it in; null when one is not readable. */
+function spreadProps(el: ts.JsxOpeningLikeElement, env: Map<string, ts.Expression>): Map<string, { expr: ts.Expression; scope: Map<string, ts.Expression> }> | null {
+  const out = new Map<string, { expr: ts.Expression; scope: Map<string, ts.Expression> }>();
+  for (const a of el.attributes.properties) {
+    if (!ts.isJsxSpreadAttribute(a)) continue;
+    let r = resolveConst(a.expression, env);
+    let scope = env;
+    if (ts.isCallExpression(r) && ts.isIdentifier(r.expression) && env.has(r.expression.text)) {
+      const call = r;
+      const fn = stripCasts(env.get(r.expression.text)!);
+      if (!ts.isArrowFunction(fn) || !ts.isExpression(fn.body)) return null;
+      scope = new Map(env);
+      fn.parameters.forEach((param, i) => {
+        if (!ts.isIdentifier(param.name)) return;
+        const arg = call.arguments[i] ?? param.initializer;
+        if (arg) scope.set(param.name.text, arg);
+        else scope.delete(param.name.text);
+      });
+      r = stripCasts(fn.body);
+    }
+    const props = ts.isObjectLiteralExpression(r) ? materialProps(r, scope) : null;
+    if (!props) return null;
+    for (const [k, v] of props) out.set(k, { expr: v, scope });
+  }
+  return out;
+}
 
 /** The literal style.fontSize of a ViroText, its default when unset, or null when not known. */
 function textFontSize(style: { expr?: ts.Expression } | undefined, consts: Map<string, ts.Expression>): number | null {
@@ -493,21 +695,228 @@ function textFontSize(style: { expr?: ts.Expression } | undefined, consts: Map<s
   if (!ts.isObjectLiteralExpression(obj)) return null;
   const fontSize = propertyNamed(obj, 'fontSize');
   if (!fontSize) return obj.properties.some(p => ts.isSpreadAssignment(p)) ? null : VIRO_TEXT_DEFAULT_FONT_SIZE;
+  if (ts.isShorthandPropertyAssignment(fontSize)) return literalNumber(resolveConst(fontSize.name, consts));
   return ts.isPropertyAssignment(fontSize) ? literalNumber(resolveConst(fontSize.initializer, consts)) : null;
 }
 
-type StructureKind = 'unwired_plane_selector' | 'text_too_small' | 'scaled_physics_collider' | 'thin_physics_box' | 'constant_physics_velocity';
+/** Whether the style literal names a fontSize: the default size is the library's choice, not the scene's. */
+function writesFontSize(style: { expr?: ts.Expression } | undefined, consts: Map<string, ts.Expression>): boolean {
+  const obj = style?.expr ? resolveConst(style.expr, consts) : null;
+  return !!obj && ts.isObjectLiteralExpression(obj) && !!propertyNamed(obj, 'fontSize');
+}
+
+/** A component in another file that draws one ViroText: its scale, and where its fontSize and position come from. */
+interface KitText {
+  from: string;
+  scale: number;
+  fontSize: number | null;
+  position: (number | { prop: string; fallback: number | null; plus?: number })[];
+}
+
+/**
+ * The exported components of `kitSource` whose own JSX is a ViroText with a literal scale, and those that draw
+ * one of these with a fixed fontSize (the kit's Button and Dropdown labels), placed at their own x and y.
+ */
+function kitTextComponents(kitSource: string, from: string): Map<string, KitText> {
+  const out = new Map<string, KitText>();
+  const source = parseTsx(kitSource);
+  const consts = constInitializers(source);
+  for (const st of source.statements) {
+    if (!ts.isFunctionDeclaration(st) || !st.name || !st.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    const param = st.parameters[0];
+    const defaults = new Map<string, ts.Expression | undefined>();
+    if (param && ts.isObjectBindingPattern(param.name)) {
+      for (const b of param.name.elements) if (ts.isIdentifier(b.name)) defaults.set(b.name.text, b.initializer);
+    }
+    let text: ts.JsxOpeningLikeElement | null = null;
+    const visit = (n: ts.Node): void => {
+      if (text) return;
+      if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && getJsxTag(n) === 'ViroText') text = n;
+      else ts.forEachChild(n, visit);
+    };
+    visit(st);
+    // Assigned in the callback, which narrowing does not see.
+    const el = text as ts.JsxOpeningLikeElement | null;
+    if (!el) continue;
+    const scale = literalAttr(el, 'scale', consts).value;
+    if (!scale) continue;
+    // A parameter stands for the prop of that name at each use, or its default.
+    const fromParam = (e: ts.Expression): number | { prop: string; fallback: number | null } | null => {
+      const r = stripCasts(e);
+      if (ts.isIdentifier(r) && defaults.has(r.text)) {
+        const d = defaults.get(r.text);
+        return { prop: r.text, fallback: d ? literalNumber(resolveConst(d, consts)) : null };
+      }
+      return literalNumber(resolveConst(r, consts));
+    };
+    const styleAttr = el.attributes.properties.find(a => ts.isJsxAttribute(a) && ts.isIdentifier(a.name) && a.name.text === 'style');
+    const styleInit = styleAttr && ts.isJsxAttribute(styleAttr) && styleAttr.initializer && ts.isJsxExpression(styleAttr.initializer) ? styleAttr.initializer.expression : undefined;
+    const style = styleInit ? resolveConst(styleInit, consts) : null;
+    const fs = style && ts.isObjectLiteralExpression(style) ? propertyNamed(style, 'fontSize') : undefined;
+    const fsExpr = fs && ts.isShorthandPropertyAssignment(fs) ? fs.name : fs && ts.isPropertyAssignment(fs) ? fs.initializer : undefined;
+    const fsValue = fsExpr ? fromParam(fsExpr) : VIRO_TEXT_DEFAULT_FONT_SIZE;
+    if (fsValue === null || (typeof fsValue !== 'number' && fsValue.prop !== 'fontSize')) continue;
+    const posAttr = el.attributes.properties.find(a => ts.isJsxAttribute(a) && ts.isIdentifier(a.name) && a.name.text === 'position');
+    const posInit = posAttr && ts.isJsxAttribute(posAttr) && posAttr.initializer && ts.isJsxExpression(posAttr.initializer) ? posAttr.initializer.expression : undefined;
+    const posArr = posInit ? resolveConst(posInit, consts) : null;
+    const position = posArr && ts.isArrayLiteralExpression(posArr) && posArr.elements.length === 3
+      ? posArr.elements.map(e => ts.isExpression(e) ? fromParam(e) : null)
+      : posInit ? null : [0, 0, 0];
+    if (!position || position.some(c => c === null)) continue;
+    out.set(st.name.text, {
+      from,
+      scale: Math.abs(scale[1] ?? scale[0]!),
+      fontSize: typeof fsValue === 'number' ? fsValue : fsValue.fallback,
+      position: position as KitText['position'],
+    });
+  }
+  // The offsets between a component's x, y and the text it draws (a few millimetres in z) are left out.
+  for (const st of source.statements) {
+    if (!ts.isFunctionDeclaration(st) || !st.name || out.has(st.name.text) || !st.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    const param = st.parameters[0];
+    const defaults = new Map<string, ts.Expression | undefined>();
+    if (param && ts.isObjectBindingPattern(param.name)) {
+      for (const b of param.name.elements) if (ts.isIdentifier(b.name)) defaults.set(b.name.text, b.initializer);
+    }
+    if (!defaults.has('x') || !defaults.has('y')) continue;
+    let inner: { el: ts.JsxOpeningLikeElement; kit: KitText } | null = null;
+    const visit = (n: ts.Node): void => {
+      if (inner) return;
+      const kit = (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) ? out.get(getJsxTag(n) ?? '') : undefined;
+      if (kit && kit.from === from) inner = { el: n as ts.JsxOpeningLikeElement, kit };
+      else ts.forEachChild(n, visit);
+    };
+    visit(st);
+    const found = inner as { el: ts.JsxOpeningLikeElement; kit: KitText } | null;
+    if (!found) continue;
+    const written = (name: string) => found.el.attributes.properties.some(a => ts.isJsxAttribute(a) && ts.isIdentifier(a.name) && a.name.text === name);
+    const fontSize = written('fontSize') ? literalAttrNumber(found.el, 'fontSize', consts) : found.kit.fontSize;
+    if (fontSize === null) continue;
+    const offset = (name: string) => (written(name) ? literalAttrNumber(found.el, name, consts) : 0);
+    const dx = offset('x');
+    const dy = offset('y');
+    if (dx === null || dy === null) continue;
+    const at = (name: 'x' | 'y', plus: number) => {
+      const d = defaults.get(name);
+      return { prop: name, fallback: d ? literalNumber(resolveConst(d, consts)) : 0, plus };
+    };
+    out.set(st.name.text, { from, scale: found.kit.scale, fontSize, position: [at('x', dx), at('y', dy), 0] });
+  }
+  return out;
+}
+
+/** viro's UI kit (its components/UI folder) as copied into vendor/examples/kit, by path: from dist/src/tools or from src/tools under tsx. */
+let shippedKit: Map<string, string> | null | undefined;
+function shippedKitFiles(): Map<string, string> | null {
+  if (shippedKit !== undefined) return shippedKit;
+  const here = dirname(fileURLToPath(import.meta.url));
+  const dir = [join(here, '..', '..', '..', 'vendor', 'examples', 'kit'), join(here, '..', '..', 'vendor', 'examples', 'kit')].find(d => existsSync(join(d, 'index.ts')));
+  if (!dir) return (shippedKit = null);
+  const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => /\.tsx?$/.test(f)).sort();
+  return (shippedKit = new Map(files.map(f => [f.split(sep).join('/'), readFileSync(join(dir, f), 'utf8')])));
+}
+
+/** The names the kit adds to @reactvision/react-viro (its index's exports), which an index built before the kit was in viro lacks. */
+let kitExports: string[] | undefined;
+function kitExportNames(): string[] {
+  if (kitExports) return kitExports;
+  const index = shippedKitFiles()?.get('index.ts');
+  const names: string[] = [];
+  for (const st of index ? parseTsx(index).statements : []) {
+    if (ts.isExportDeclaration(st) && st.exportClause && ts.isNamedExports(st.exportClause)) names.push(...st.exportClause.elements.map(e => e.name.text));
+  }
+  return (kitExports = names);
+}
+let viroKit: Map<string, KitText> | null | undefined;
+function viroKitTexts(): Map<string, KitText> | null {
+  if (viroKit !== undefined) return viroKit;
+  const files = shippedKitFiles();
+  // Read as one file with no imports, so a size declared in one file and used in another resolves.
+  const kit = files && [...files.values()].map(f => f.replace(/^import .*;$/gm, '')).join('\n');
+  return (viroKit = kit ? kitTextComponents(kit, 'components/UI') : null);
+}
+const withKitExports = (exported: string[] | null): string[] | null => (exported ? [...exported, ...kitExportNames()] : null);
+
+const IMPORT_EXTENSIONS = ['', '.tsx', '.ts', '.jsx', '.js', '/index.tsx', '/index.ts', '/index.jsx', '/index.js'];
+
+/**
+ * Text components the file imports, by the name it uses for them: viro's UI kit from @reactvision/react-viro, and
+ * components from a file of its own, read from `files`.
+ */
+function importedTextComponents(source: ts.SourceFile, ctx: LintContext | undefined): Map<string, KitText> {
+  const out = new Map<string, KitText>();
+  for (const st of source.statements) {
+    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.importClause?.isTypeOnly) continue;
+    const spec = st.moduleSpecifier.text;
+    if (!spec.startsWith('.') && spec !== VIRO_PACKAGE) continue;
+    const named = st.importClause?.namedBindings;
+    if (!named || !ts.isNamedImports(named)) continue;
+    let components: Map<string, KitText> | null = null;
+    if (spec === VIRO_PACKAGE) {
+      components = viroKitTexts();
+    } else if (ctx?.files) {
+      const base = posix.normalize(posix.join(posix.dirname(ctx.path ?? 'scene.tsx'), spec));
+      const hit = IMPORT_EXTENSIONS.map(e => base + e).find(k => ctx.files![k] !== undefined);
+      if (hit) components = kitTextComponents(ctx.files[hit]!, hit);
+    }
+    if (!components) continue;
+    for (const el of named.elements) {
+      if (el.isTypeOnly) continue;
+      const kit = components.get((el.propertyName ?? el.name).text);
+      if (kit) out.set(el.name.text, kit);
+    }
+  }
+  return out;
+}
+
+export interface LintContext {
+  /** The checked file's path in the project, for resolving its relative imports. */
+  path?: string;
+  /** The project's source files by root-relative path. */
+  files?: Record<string, string>;
+}
+
+type StructureKind = 'unwired_plane_selector' | 'text_too_small' | 'text_low_resolution' | 'text_clipped' | 'scaled_physics_collider' | 'thin_physics_box' | 'constant_physics_velocity' | 'materials_untextured';
 interface StructureIssue { kind: StructureKind; component: string; prop?: string; line: number; message: string; suggestion?: string }
 
 const PLANE_SELECTOR_TRAP = 'ar-plane-selector-needs-anchor-event-wiring';
 
 /** Warnings about scenes that validate but do not behave: an unwired plane selector, unreadable text, broken physics. */
-function structureWarnings(source: ts.SourceFile, tsx: string, consts: Map<string, ts.Expression>): StructureIssue[] {
+function structureWarnings(source: ts.SourceFile, tsx: string, consts: Map<string, ts.Expression>, kitTexts: Map<string, KitText>): StructureIssue[] {
   const issues: StructureIssue[] = [];
   // Set inside the walk callback, so declared without narrowing to null.
   let selectorLine = null as number | null;
   let selectorWithoutRefLine = null as number | null;
   const fmt = (n: number): string => String(Number(n.toPrecision(3)));
+  // A minimum, so rounded up: the scale it prints must pass.
+  const fmtUp = (n: number): string => { const step = 10 ** (Math.floor(Math.log10(n)) - 2); return String(Number((Math.ceil(n / step - 1e-9) * step).toPrecision(3))); };
+  // A text with no scene root above it in this file is in a 3D scene only when the file shows nothing of AR.
+  const tags = new Set<string>();
+  walkJsx(source, (u) => { tags.add(u.tag); });
+  const fileIs3D = [...THREE_D_ROOTS].some(t => tags.has(t)) && ![...AR_ROOTS].some(t => tags.has(t));
+
+  // Text of this size and total scale, drawn at `pos` (null when the file does not say), as an issue when it
+  // is too small to read there.
+  const tooSmallText = (f: TextFrame, size: number, sy: number, pos: number[] | null, label: string, component: string, line: number): StructureIssue | null => {
+    const in3D = f.root ? THREE_D_ROOTS.has(f.root) : fileIs3D;
+    const perMetre = in3D ? TEXT_RULE_3D : TEXT_RULE_AR;
+    const readableWithin = size * sy / perMetre;
+    const distance = pos ? Math.hypot(pos[0]!, pos[1]!, pos[2]!) : null;
+    // Judged where the file puts the text, or at 2 m (1 m on a print) when the file does not say.
+    const at = distance !== null && distance > 0.1 ? distance : f.onPrint ? TEXT_ON_PRINT_DISTANCE_M : TEXT_CHECK_DISTANCE_M;
+    if (readableWithin >= at) return null;
+    const capsCm = CAP_HEIGHT * size * TEXT_METRES_PER_POINT * sy;
+    const scaleText = f.known ? `scale ${fmt(sy)} (its own times its parent nodes')` : `scale ${fmt(sy)}`;
+    const where = distance !== null && distance > 0.1 ? `This text is about ${fmt(at)} m from the camera's start.`
+      : f.onPrint ? 'A print is looked at from about 1 m.' : 'Content sits 2 to 3 m away.';
+    const use = f.usedAt ? ` As placed by line ${f.usedAt}.` : '';
+    const view = in3D ? "on a phone (10 px) in a 3D scene's wider view" : 'on a phone (10 px)';
+    return {
+      kind: 'text_too_small', component, prop: 'scale', line,
+      message: `${label} fontSize ${fmt(size)} at ${scaleText} draws capitals about ${fmt(capsCm * 100)} cm tall, readable ${view} only within ${fmt(readableWithin)} m. ${where}${use}`,
+      suggestion: `${in3D ? 'In a 3D scene make' : 'Make'} fontSize x scale, parent scales included, at least ${perMetre} times the viewing distance in metres: ${fmt(perMetre * 2)} at 2 m, ${fmt(perMetre * 3)} at 3 m (fontSize ${fmt(size)} needs scale ${fmtUp(perMetre * at / size)} or more at ${fmt(at)} m). Raise the scale rather than lowering fontSize, which blurs the glyphs.`,
+    };
+  };
 
   walkJsx(source, (u) => {
     const attr = (name: string) => u.attrs.find(a => a.name === name);
@@ -524,15 +933,60 @@ function structureWarnings(source: ts.SourceFile, tsx: string, consts: Map<strin
     const scaleAttr = attr('scale');
     const scale = scaleAttr?.expr ? literalNumbers(scaleAttr.expr, consts) : null;
 
-    if (u.tag === 'ViroText' && scaleAttr && scale) {
-      const fontSize = textFontSize(attr('style'), consts);
-      const sy = Math.abs(scale[1] ?? scale[0]!);
-      if (fontSize !== null && fontSize * TEXT_METRES_PER_POINT * sy < 0.01) {
-        const mm = (fontSize * TEXT_METRES_PER_POINT * sy * 1000).toFixed(1);
+    const kit = kitTexts.get(u.tag);
+    if (kit) {
+      // A text component from another file (the kit's Text): its own ViroText's scale and position, with the
+      // fontSize, x and y written here or the component's defaults.
+      const prop = (name: string, env: Map<string, ts.Expression>, fallback: number | null) => attr(name) ? literalAttrNumber(u.node, name, env) : fallback;
+      for (const f of textFrames(u.node, consts, source)) {
+        const size = prop('fontSize', f.env, kit.fontSize);
+        if (size === null) continue;
+        const local = kit.position.map((c) => {
+          if (typeof c === 'number') return c;
+          const v = prop(c.prop, f.env, c.fallback);
+          return v === null ? null : v + (c.plus ?? 0);
+        });
+        const pos = f.pos && local.every((v) => v !== null) ? f.pos.map((v, i) => v + local[i]! * f.scale) : null;
+        const issue = tooSmallText({ ...f, known: true }, size, kit.scale * f.scale, pos, `<${u.tag}> (${kit.from}'s ViroText)`, u.tag, u.line);
+        if (issue) { issues.push(issue); break; }
+      }
+    }
+
+    if (u.tag === 'ViroText') {
+      const styleAttr = attr('style');
+      const fontSize = textFontSize(styleAttr, consts);
+      let tooSmall: StructureIssue | null = null;
+      for (const f of textFrames(u.node, consts, source)) {
+        // A scale the file does not spell out is not known; enclosing ones it cannot read count as 1.
+        const spread = u.spreads.length ? spreadProps(u.node, f.env) : new Map<string, { expr: ts.Expression; scope: Map<string, ts.Expression> }>();
+        const fromSpread = scaleAttr ? undefined : spread?.get('scale');
+        const ownValues = scaleAttr?.expr ? numbersIn(scaleAttr.expr, f.env) : fromSpread ? numbersIn(fromSpread.expr, fromSpread.scope) : null;
+        const own = scaleAttr || fromSpread ? (ownValues ? Math.abs(ownValues[1] ?? ownValues[0]!) : null) : spread ? 1 : null;
+        const size = textFontSize(styleAttr, f.env);
+        if (size === null || own === null || !(scaleAttr || fromSpread || f.known)) continue;
+        const p = literalAttr(u.node, 'position', f.env);
+        const pos = f.pos && !(p.present && !p.value) ? f.pos.map((v, i) => v + (p.value?.[i] ?? 0) * f.scale) : null;
+        tooSmall = tooSmallText(f, size, own * f.scale, pos, '<ViroText>', u.tag, scaleAttr?.line ?? u.line);
+        if (tooSmall) break;
+      }
+      if (tooSmall) {
+        issues.push(tooSmall);
+      } else if (fontSize !== null && fontSize < TEXT_SHARP_FONT_SIZE && writesFontSize(styleAttr, consts)) {
         issues.push({
-          kind: 'text_too_small', component: u.tag, prop: 'scale', line: scaleAttr.line,
-          message: `<ViroText> fontSize ${fmt(fontSize)} at scale ${fmt(sy)} draws glyphs about ${mm} mm tall (fontSize x 1 cm x scale[1]), too small to read.`,
-          suggestion: 'A label is about 3 to 10 cm tall, e.g. fontSize 40 to 60 at scale 0.1 to 0.2, with width and height given before scale. Each glyph is drawn at fontSize pixels, so a small fontSize looks blurry however it is scaled.',
+          kind: 'text_low_resolution', component: u.tag, prop: 'style', line: styleAttr!.line,
+          message: `<ViroText> fontSize ${fmt(fontSize)} draws each glyph ${fmt(fontSize)} pixels tall, which looks blurry at reading size.`,
+          suggestion: 'Use fontSize 40 to 60 and scale the node down to the size you want, e.g. scale 0.15, with width and height given before scale.',
+        });
+      }
+      const heightAttr = attr('height');
+      const height = heightAttr?.expr ? literalNumber(resolveConst(heightAttr.expr, consts)) : null;
+      const clipMode = attr('textClipMode');
+      const unclipped = !!clipMode?.expr && ts.isStringLiteralLike(stripCasts(clipMode.expr)) && (stripCasts(clipMode.expr) as ts.StringLiteralLike).text === 'None';
+      if (fontSize !== null && heightAttr && height !== null && !unclipped && height < fontSize * TEXT_METRES_PER_POINT) {
+        issues.push({
+          kind: 'text_clipped', component: u.tag, prop: 'height', line: heightAttr.line,
+          message: `<ViroText> height ${fmt(height)} is less than one line at fontSize ${fmt(fontSize)} (${fmt(fontSize * TEXT_METRES_PER_POINT)} before scale), so the text is clipped away.`,
+          suggestion: `Give height at least ${fmt(fontSize * TEXT_METRES_PER_POINT * 1.3)} per line: width and height are in the text's own units, before scale.`,
         });
       }
     }
@@ -611,6 +1065,218 @@ function structureWarnings(source: ts.SourceFile, tsx: string, consts: Map<strin
       ...(trap ? { suggestion: trap.fix } : {}),
     });
   }
+  return issues;
+}
+
+const TEXTURE_PROPS = ['diffuseTexture', 'normalTexture', 'roughnessTexture', 'metalnessTexture', 'ambientOcclusionTexture', 'specularTexture', 'emissionTexture', 'reflectiveTexture'];
+
+/** A material's keys and values, through spreads and in-file helpers that return an object literal; null when not readable. */
+function materialProps(e: ts.Expression, consts: Map<string, ts.Expression>, depth = 0): Map<string, ts.Expression> | null {
+  if (depth > MAX_RESOLVE_DEPTH) return null;
+  let r = resolveConst(e, consts);
+  if (ts.isCallExpression(r) && ts.isIdentifier(r.expression) && consts.has(r.expression.text)) {
+    const fn = stripCasts(consts.get(r.expression.text)!);
+    if (!ts.isArrowFunction(fn) || !ts.isExpression(fn.body)) return null;
+    r = stripCasts(fn.body);
+  }
+  if (!ts.isObjectLiteralExpression(r)) return null;
+  const props = new Map<string, ts.Expression>();
+  for (const p of r.properties) {
+    if (ts.isSpreadAssignment(p)) {
+      const inner = materialProps(p.expression, consts, depth + 1);
+      if (!inner) return null;
+      for (const [k, v] of inner) props.set(k, v);
+    } else if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) {
+      props.set(p.name.text, p.initializer);
+    } else if (ts.isShorthandPropertyAssignment(p)) {
+      props.set(p.name.text, p.name);
+    } else return null;
+  }
+  return props;
+}
+
+/**
+ * One warning per ViroMaterials.createMaterials call whose lit materials are all flat colours.
+ * Silent when any material is textured, procedural (shaderModifiers) or not readable as a literal,
+ * since a helper-built material may carry textures this lint cannot see.
+ */
+// A glass, glow or ghost material shows what is behind it, so a texture is not what it lacks.
+function seeThrough(mat: Map<string, ts.Expression>, consts: Map<string, ts.Expression>): boolean {
+  const literal = (key: string): ts.Expression | null => {
+    const e = mat.get(key);
+    return e ? stripCasts(resolveConst(e, consts)) : null;
+  };
+  const alpha = literal('alpha');
+  if (alpha && (literalNumber(alpha) ?? 1) < 1) return true;
+  const blend = literal('blendMode');
+  if (blend && ts.isStringLiteralLike(blend) && (blend.text === 'Add' || blend.text === 'Screen')) return true;
+  const color = literal('diffuseColor');
+  if (!color || !ts.isStringLiteralLike(color)) return false;
+  const c = color.text.trim().toLowerCase();
+  const hex = /^#(?:[0-9a-f]{3}([0-9a-f])|[0-9a-f]{6}([0-9a-f]{2}))$/.exec(c);
+  if (hex) return hex[1] ? hex[1] !== 'f' : hex[2] !== 'ff';
+  const rgba = /^(?:rgba|hsla)\(.*,\s*([\d.]+)(%?)\s*\)$/.exec(c);
+  return rgba ? Number(rgba[1]) < (rgba[2] ? 100 : 1) : c === 'transparent';
+}
+
+function materialWarnings(source: ts.SourceFile, consts: Map<string, ts.Expression>): StructureIssue[] {
+  const issues: StructureIssue[] = [];
+  const visit = (n: ts.Node): void => {
+    ts.forEachChild(n, visit);
+    if (!ts.isCallExpression(n)) return;
+    const callee = stripCasts(n.expression);
+    if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'createMaterials'
+        || !ts.isIdentifier(callee.expression) || callee.expression.text !== 'ViroMaterials') return;
+    const arg = n.arguments[0] ? resolveConst(n.arguments[0], consts) : null;
+    if (!arg || !ts.isObjectLiteralExpression(arg)) return;
+
+    const flat: string[] = [];
+    for (const p of arg.properties) {
+      if (!ts.isPropertyAssignment(p) || !p.name || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) return;
+      const mat = materialProps(p.initializer, consts);
+      if (!mat || TEXTURE_PROPS.some(t => mat.has(t)) || mat.has('shaderModifiers')) return;
+      const model = mat.get('lightingModel');
+      const modelExpr = model ? stripCasts(model) : null;
+      if (modelExpr && !ts.isStringLiteralLike(modelExpr)) return;
+      // Constant is unlit, so a panel or label in it is meant to be flat; an unset model is Blinn.
+      // A material with no colour of its own (an occluder, a bloom pass) is not a surface anyone looks at.
+      if (modelExpr?.text === 'Constant' || !mat.has('diffuseColor') || seeThrough(mat, consts)) continue;
+      flat.push(p.name.text);
+    }
+    if (flat.length === 0) return;
+    const shown = flat.length > 6 ? `${flat.slice(0, 6).join(', ')} and ${flat.length - 6} more` : flat.join(', ');
+    issues.push({
+      kind: 'materials_untextured', component: 'ViroMaterials', line: source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1,
+      message: `ViroMaterials.createMaterials gives every lit material a flat colour and no texture (${shown}). At phone distance a flat colour shows no grain, weave or sheen.`,
+      suggestion: 'Give the main surfaces (floor, table, walls, wood, stone, fabric, metal) a textured material from viro\'s UI kit, e.g. ViroUI.surface("wood-floor"), drawn in code with no files. Panels, labels and small markers can stay flat.',
+    });
+  };
+  visit(source);
+  return issues;
+}
+
+const VIRO_MODULE = '@reactvision/react-viro';
+// React Native style keys models write as props; on a component with a `style` prop they belong in it.
+const STYLE_KEYS = new Set([
+  'fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'color', 'textAlign', 'textAlignVertical', 'lineHeight', 'letterSpacing',
+  'flex', 'flexDirection', 'alignItems', 'justifyContent', 'padding', 'margin', 'backgroundColor', 'borderRadius', 'borderWidth', 'borderColor',
+]);
+// Real Viro props that builders put on the wrong component.
+const MISPLACED_PROPS: Record<string, string> = {
+  castsShadow: 'castsShadow is a light prop (ViroDirectionalLight, ViroSpotLight). Objects cast shadows by default; shadowCastingBitMask={0} turns that off.',
+};
+
+function editDistance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0]!;
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cur = row[j]!;
+      row[j] = Math.min(row[j]! + 1, row[j - 1]! + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+  }
+  return row[b.length]!;
+}
+
+/** The candidate a misspelled name most likely meant: same letters in another case, or two edits away at most. */
+function closestName(name: string, candidates: Iterable<string>): string | undefined {
+  const lower = name.toLowerCase();
+  let best: { name: string; d: number } | undefined;
+  for (const c of candidates) {
+    if (c.toLowerCase() === lower) return c;
+    const d = editDistance(lower, c.toLowerCase());
+    if (d <= 2 && name.length >= 4 && (!best || d < best.d)) best = { name: c, d };
+  }
+  return best?.name;
+}
+
+// Read by both native bridges (VRTMaterialManager.mm, MaterialManager.java) but missing from viro's ViroMaterial type.
+const MATERIAL_KEYS_NOT_TYPED = ['transparencyMode', 'shaderUniforms'];
+
+type ApiNameKind = 'unknown_export' | 'unknown_material_key' | 'unknown_animation_property';
+interface ApiNameIssue { kind: ApiNameKind; component: string; prop: string; line: number; message: string; suggestion?: string }
+
+/**
+ * Names Viro does not have: imports the package does not export, ViroMaterials keys and
+ * ViroAnimations properties. Each check is skipped when the index lacks the list it needs.
+ */
+function apiNameIssues(
+  source: ts.SourceFile,
+  consts: Map<string, ts.Expression>,
+  aliases: Map<string, TypeAlias>,
+  exported: string[] | null,
+): ApiNameIssue[] {
+  const issues: ApiNameIssue[] = [];
+  const lineOf = (n: ts.Node) => source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1;
+  const membersOf = (name: string) => {
+    const a = aliases.get(name);
+    return a?.kind === 'object' && Object.keys(a.members).length > 0 ? a.members : null;
+  };
+  const materialKeys = membersOf('ViroMaterial');
+  const animationKeys = membersOf('ViroRegisterableAnimation');
+  const animatedProps = animationKeys?.['properties'] ? objectTypeMembers(animationKeys['properties']) : null;
+  const exports = exported ? new Set(exported) : null;
+
+  const unknownKeys = (obj: ts.Expression, known: Record<string, string>, kind: ApiNameKind, component: string, what: string, prefix = '', alsoRead: string[] = []) => {
+    const props = materialProps(obj, consts);
+    if (!props) return;
+    // Native compares material keys case-insensitively.
+    const accepted = new Set([...Object.keys(known), ...alsoRead].map(k => (kind === 'unknown_material_key' ? k.toLowerCase() : k)));
+    for (const [key, value] of props) {
+      if (accepted.has(kind === 'unknown_material_key' ? key.toLowerCase() : key)) continue;
+      const near = closestName(key, Object.keys(known));
+      issues.push({
+        kind, component, prop: prefix + key, line: lineOf(value),
+        message: `${what} has no "${prefix}${key}".`,
+        suggestion: near ? `Did you mean "${prefix}${near}"?` : `Its keys include ${Object.keys(known).slice(0, 12).join(', ')}${Object.keys(known).length > 12 ? ` and ${Object.keys(known).length - 12} more` : ''}.`,
+      });
+    }
+  };
+
+  const visit = (n: ts.Node): void => {
+    ts.forEachChild(n, visit);
+    if (exports && ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && n.moduleSpecifier.text === VIRO_MODULE) {
+      const named = n.importClause?.namedBindings;
+      if (named && ts.isNamedImports(named)) {
+        for (const el of named.elements) {
+          const name = (el.propertyName ?? el.name).text;
+          if (exports.has(name)) continue;
+          const near = closestName(name, exports);
+          issues.push({
+            kind: 'unknown_export', component: VIRO_MODULE, prop: name, line: lineOf(el),
+            message: `${VIRO_MODULE} does not export "${name}".`,
+            suggestion: near ? `Did you mean "${near}"?` : `Look the name up with ${P}_search or ${P}_list_components.`,
+          });
+        }
+      }
+      return;
+    }
+    if (!ts.isCallExpression(n)) return;
+    const callee = stripCasts(n.expression);
+    if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression)) return;
+    const arg = n.arguments[0] ? resolveConst(n.arguments[0], consts) : null;
+    if (!arg || !ts.isObjectLiteralExpression(arg)) return;
+    const owner = `${callee.expression.text}.${callee.name.text}`;
+    const known = owner === 'ViroMaterials.createMaterials' ? materialKeys
+      : owner === 'ViroAnimations.registerAnimations' ? animationKeys : null;
+    if (!known) return;
+    for (const p of arg.properties) {
+      if (!ts.isPropertyAssignment(p)) continue;
+      if (owner === 'ViroMaterials.createMaterials') {
+        unknownKeys(p.initializer, known, 'unknown_material_key', 'ViroMaterials', 'A ViroMaterials material', '', MATERIAL_KEYS_NOT_TYPED);
+        continue;
+      }
+      // An animation chain (an array or a name) holds no keys of its own.
+      const anim = materialProps(p.initializer, consts);
+      if (!anim) continue;
+      unknownKeys(p.initializer, known, 'unknown_animation_property', 'ViroAnimations', 'A registered animation');
+      const animated = anim.get('properties');
+      if (animated && animatedProps) unknownKeys(animated, animatedProps, 'unknown_animation_property', 'ViroAnimations', 'An animation', 'properties.');
+    }
+  };
+  visit(source);
   return issues;
 }
 
@@ -712,9 +1378,170 @@ function checkPlatformSupport(
 }
 
 const ISSUE_KINDS = [
-  'unknown_component', 'unknown_prop', 'web_only_prop', 'invalid_value', 'parse_error', 'spread_skipped',
-  'unwired_plane_selector', 'text_too_small', 'scaled_physics_collider', 'thin_physics_box', 'constant_physics_velocity',
+  'unknown_component', 'unknown_prop', 'web_only_prop', 'invalid_value', 'invalid_child', 'parse_error', 'spread_skipped',
+  'unwired_plane_selector', 'text_too_small', 'text_low_resolution', 'text_clipped', 'scaled_physics_collider', 'thin_physics_box', 'constant_physics_velocity',
+  'materials_untextured', 'unknown_export', 'unknown_material_key', 'unknown_animation_property',
 ] as const;
+
+export interface SceneIssue {
+  level:     'error' | 'warning';
+  kind:      (typeof ISSUE_KINDS)[number];
+  component?: string;
+  prop?:     string;
+  line:      number;
+  column?:   number;
+  message:   string;
+  suggestion?: string;
+}
+
+// Both native bridges read uvCoordinates as four flat numbers: Android throws on any other length, iOS logs
+// an error and ignores it, and the web ignores it. viro 3.4.0 types ViroQuad's as nested, so this does not
+// go by the stored type.
+const UV_COMPONENTS = new Set(['ViroQuad', 'ViroPolygon', 'ViroSurface']);
+const UV_SUGGESTION = 'Write four numbers, [u0, v0, u1, v1]: uvCoordinates={[0, 0, 4, 4]} repeats the texture 4 times each way (with wrapS and wrapT "Repeat" on the material). If TypeScript asks for the nested form (viro 3.4.0), keep the flat one with a cast: Android throws on the nested one and iOS and the web ignore it.';
+
+// Both native bridges read spawnBehavior.emissionBurst as an array of bursts. viro 3.4.0 types it as one
+// burst, and Android throws on that, killing the app the moment the emitter mounts; iOS and the web drop it.
+const BURST_SUGGESTION = 'Write the bursts as an array, even for one: emissionBurst: [{ time: 0, min: 20, max: 24, cycles: 1 }]. If TypeScript asks for a single burst (viro 3.4.0), keep the array with a cast: Android crashes on the single one, and iOS and the web skip it.';
+
+function burstProblem(e: ts.Expression, consts: Map<string, ts.Expression>): string | null {
+  const r = stripCasts(resolveConst(e, consts));
+  if (!ts.isObjectLiteralExpression(r)) return null;
+  const burst = r.properties.find((p): p is ts.PropertyAssignment =>
+    ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === 'emissionBurst');
+  if (!burst) return null;
+  return ts.isObjectLiteralExpression(stripCasts(resolveConst(burst.initializer, consts)))
+    ? 'a spawnBehavior whose emissionBurst is one burst; expected an array of bursts'
+    : null;
+}
+
+function uvProblem(e: ts.Expression, consts: Map<string, ts.Expression>): string | null {
+  const r = stripCasts(resolveConst(e, consts));
+  if (!ts.isArrayLiteralExpression(r) || r.elements.some(x => ts.isSpreadElement(x))) return null;
+  if (r.elements.some(x => ts.isArrayLiteralExpression(stripCasts(resolveConst(x, consts))))) return 'a nested array; expected four numbers [u0, v0, u1, v1]';
+  if (r.elements.length !== 4) return `${r.elements.length} element${r.elements.length === 1 ? '' : 's'}; expected four numbers [u0, v0, u1, v1]`;
+  return null;
+}
+
+/** validate_scene's issues for one file. Throws when the source cannot be parsed at all. */
+export function lintScene(tsx: string, db: StarterDb, ctx?: LintContext): { issues: SceneIssue[]; unlistedParseErrors: number; source: ts.SourceFile } {
+  const issues: SceneIssue[] = [];
+  const source = parseTsx(tsx);
+
+  // The checks below still run: the recovered tree drops what it cannot
+  // parse rather than inventing tags or props, so what they report was written.
+  const parseErrors = syntaxErrors(tsx);
+  for (const p of parseErrors.slice(0, MAX_PARSE_ERRORS)) {
+    issues.push({ level: 'error', kind: 'parse_error', line: p.line, column: p.column, message: p.message });
+  }
+  const unlistedParseErrors = Math.max(0, parseErrors.length - MAX_PARSE_ERRORS);
+
+  const components = buildComponentIndex(db);
+  const known = knownComponentNames(db, components);
+  // Build set of allowed prop names per component (incl. event names)
+  const allowedPropsByComponent = new Map<string, Set<string>>();
+  for (const [name, api] of components.entries()) {
+    const set = new Set<string>();
+    for (const p of api.props)  set.add(p.name);
+    for (const e of api.events) set.add(e.name);
+    allowedPropsByComponent.set(name, set);
+  }
+
+  const locallyBound = locallyBoundNames(source);
+  const consts = constInitializers(source);
+  const aliases = new Map(Object.entries(readIndexMeta<Record<string, TypeAlias>>(db, 'type_aliases') ?? {}));
+
+  walkJsx(source, (u) => {
+    if (!u.tag.startsWith('Viro') && !u.tag.startsWith('Studio')) return;
+
+    // viro 3.4.0's bridges take only a Viro3DObject inside a ViroPortal: Android throws (the app dies as
+    // the scene opens) and iOS logs an error. The web renderer takes anything.
+    const up = jsxParent(u.node);
+    if (up && 'parent' in up && getJsxTag(up.parent) === 'ViroPortal' && u.tag !== 'Viro3DObject') {
+      issues.push({
+        level: 'error', kind: 'invalid_child',
+        component: u.tag, line: u.line,
+        message: `<${u.tag}> inside <ViroPortal>: on a device a ViroPortal takes only a Viro3DObject, and Android crashes on any other child`,
+        suggestion: 'Make the window a Viro3DObject: a model of a transparent 1 x 1 m plane facing +Z, with scale={[width, height, 1]}.',
+      });
+    }
+
+    const api = components.get(u.tag);
+    if (!api) {
+      // A caller's own `Viro`-prefixed wrapper is not an unknown component, and
+      // a real one with no props in the index cannot have its props checked.
+      if (locallyBound.has(u.tag) || known.has(u.tag)) return;
+      const suggestion = suggestComponent(u.tag, known);
+      issues.push({
+        level: 'error', kind: 'unknown_component',
+        component: u.tag, line: u.line,
+        message: `Unknown component "${u.tag}"`,
+        ...(suggestion ? { suggestion: `Did you mean "${suggestion}"?` } : {}),
+      });
+      return;
+    }
+
+    const allowed = allowedPropsByComponent.get(u.tag);
+    if (!allowed || allowed.size === 0) return; // no schema → can't validate, skip
+
+    // The kit's ring gives a ViroPolygon its vertices and holes, which are known props.
+    const unchecked = u.spreads.filter((sp) => !(u.tag === 'ViroPolygon' && /^ViroUI\.ring\(/.test(sp)));
+    if (unchecked.length > 0) {
+      issues.push({
+        level: 'warning', kind: 'spread_skipped',
+        component: u.tag, line: u.line,
+        message: `Spread attribute(s) on <${u.tag}>; can't validate ${unchecked.length} prop${unchecked.length === 1 ? '' : 's'} passed via spread.`,
+      });
+    }
+
+    const webOnly = new Set([...(api.web?.props ?? []), ...(api.web?.events ?? [])].map(p => p.name).filter(n => !allowed.has(n)));
+    const types = new Map(api.props.map(p => [p.name, p.type]));
+
+    for (const a of u.attrs) {
+      // Common React intrinsics that aren't in component schemas
+      if (a.name === 'key' || a.name === 'ref' || a.name === 'children') continue;
+      if (webOnly.has(a.name)) {
+        issues.push({
+          level: 'warning', kind: 'web_only_prop',
+          component: u.tag, prop: a.name, line: u.line,
+          message: `<${u.tag}> prop "${a.name}" is only read on the web renderer.`,
+        });
+      } else if (!allowed.has(a.name)) {
+        const styleKey = allowed.has('style') && STYLE_KEYS.has(a.name);
+        const near = styleKey ? undefined
+          : closestName(a.name, allowed) ?? [...allowed].find(p => p.toLowerCase().startsWith(a.name.toLowerCase().slice(0, 4)));
+        const suggestion = styleKey ? `It is a style key: style={{ ${a.name}: ... }}.`
+          : MISPLACED_PROPS[a.name] ?? (near ? `Did you mean "${near}"?` : undefined);
+        issues.push({
+          level: api.open ? 'warning' : 'error', kind: 'unknown_prop',
+          component: u.tag, prop: a.name, line: u.line,
+          message: api.open
+            ? `<${u.tag}> has no listed prop "${a.name}"; its props include a type this index cannot list, so it may still be valid`
+            : `<${u.tag}> has no prop "${a.name}"`,
+          ...(suggestion ? { suggestion } : {}),
+        });
+      } else {
+        const isUv = a.name === 'uvCoordinates' && UV_COMPONENTS.has(u.tag);
+        const uv = isUv && a.expr ? uvProblem(a.expr, consts) : null;
+        const burst = a.name === 'spawnBehavior' && u.tag === 'ViroParticleEmitter' && a.expr ? burstProblem(a.expr, consts) : null;
+        const type = types.get(a.name);
+        const problem = isUv ? uv : burst ?? (type && a.expr ? valueProblem(a.expr, shapeOf(type, aliases), aliases, consts) : null);
+        if (problem) {
+          issues.push({
+            level: 'error', kind: 'invalid_value',
+            component: u.tag, prop: a.name, line: a.line,
+            message: `<${u.tag}> ${a.name} is ${problem}`,
+            ...(uv ? { suggestion: UV_SUGGESTION } : burst ? { suggestion: BURST_SUGGESTION } : {}),
+          });
+        }
+      }
+    }
+  });
+
+  for (const s of apiNameIssues(source, consts, aliases, withKitExports(readIndexMeta<string[]>(db, 'exports')))) issues.push({ level: 'error', ...s });
+  for (const s of [...structureWarnings(source, tsx, consts, importedTextComponents(source, ctx)), ...materialWarnings(source, consts)]) issues.push({ level: 'warning', ...s });
+  return { issues, unlistedParseErrors, source };
+}
 
 export function registerSceneTools(server: McpServer, db: StarterDb): void {
 
@@ -728,132 +1555,64 @@ Returns a structured list of issues:
   - unknown_prop       (e.g. <ViroBox positoin={...} /> — typo)
   - web_only_prop      (warning: a prop only the web renderer reads)
   - invalid_value      (a literal value of the wrong shape, e.g. scale="0.5", a 2-element position, physicsBody type "Rigid")
+  - invalid_child      (a child native refuses, e.g. anything but a Viro3DObject inside a ViroPortal)
   - parse_error        (malformed input)
-  - warnings for scenes that validate but do not behave: unwired_plane_selector, text_too_small, scaled_physics_collider, thin_physics_box, constant_physics_velocity
+  - unknown_export, unknown_material_key, unknown_animation_property (a name @reactvision/react-viro does not export, a ViroMaterials key or a ViroAnimations property Viro does not read)
+  - warnings for scenes that validate but do not behave: unwired_plane_selector, text_too_small, text_low_resolution, text_clipped, scaled_physics_collider, thin_physics_box, constant_physics_velocity, materials_untextured
 
 Note: this is a name-and-shape lint, not a full type checker. Values are checked only where the file writes them as literals, and unknown_prop is a warning on a component whose props could not all be listed. Use tsc for type validation.
 
 Also reports which target platforms do not support a component or platform-significant prop the scene uses (e.g. shaderModifiers, physicsBody, morphTargets), checked against the platform support matrix. \`platforms\` narrows that report. To check one component, pass a one-line scene such as \`export default () => <ViroARImageMarker />;\`. To look up a feature by name, read ${P}_get_platform_matrix.
 
-Also lists the assets the scene needs: local files from static \`require('...')\` calls (3D models, textures, sounds, 360 images) that the developer must provide, and remote \`{ uri: '...' }\` URLs.
+Also lists the assets the scene needs: local files from static \`require('...')\` calls (3D models, textures, sounds, 360 images) that must exist in the project, which this check cannot see, and remote \`{ uri: '...' }\` URLs.
 
-Input must be TSX source. To validate a Studio scene (JSON), convert it with ${P}_studio_to_tsx first.
+Input must be TSX source. A Studio scene must be converted to TSX first (the hosted server's ${P}_studio_to_tsx does that).
 
 Args:
-  - tsx: The scene source to validate. Pass the TSX text itself, not a file path.
+  - tsx: The scene source to validate. Pass the TSX text itself, not a file path: the whole file as written, since a trimmed copy hides the warnings in what it leaves out.
   - platforms (optional, defaults to all): one of 'ios' | 'android' | 'quest' | 'visionos', or an array of them`,
-    inputSchema: z.strictObject({
-      tsx: z.string({ error: (iss) => iss.input === undefined ? TSX_REQUIRED : undefined }).min(1, TSX_REQUIRED),
+    inputSchema: z.object({
+      tsx: z.string({ error: whenMissing(TSX_REQUIRED) }).min(1, TSX_REQUIRED),
       platforms: z.union([z.enum(PLATFORM_VALUES), z.array(z.enum(PLATFORM_VALUES)).max(10)]).optional(),
-    }, { error: (iss) => iss.code === 'unrecognized_keys' ? `Unknown argument. ${P}_validate_scene takes \`tsx\` and optional \`platforms\`. ${CANNOT_READ_FILES} To check one component, pass a one-line scene such as \`export default () => <ViroARImageMarker />;\` as \`tsx\`. To look up a feature by name, read ${P}_get_platform_matrix, which lists every feature row.` : undefined }),
+    }, { error: unknownArgument(`Unknown argument. ${P}_validate_scene takes \`tsx\` and optional \`platforms\`. ${CANNOT_READ_FILES} To check one component, pass a one-line scene such as \`export default () => <ViroARImageMarker />;\` as \`tsx\`. To look up a feature by name, read ${P}_get_platform_matrix, which lists every feature row.`) }).strict(),
+    outputSchema: z.object({
+      errors:   z.number(),
+      warnings: z.number(),
+      issues:   z.array(z.object({
+        level:      z.enum(['error', 'warning']),
+        kind:       z.enum(ISSUE_KINDS),
+        component:  z.string().optional(),
+        prop:       z.string().optional(),
+        line:       z.number(),
+        column:     z.number().optional(),
+        message:    z.string(),
+        suggestion: z.string().optional(),
+      })),
+      assets: z.object({
+        local:  z.array(z.object({ path: z.string(), line: z.number(), kind: z.string() })),
+        remote: z.array(z.object({ uri: z.string(), line: z.number() })),
+      }),
+      index_note: z.string().optional().describe('Set when the knowledge index predates some checks, which are then skipped.'),
+      platform_support: z.object({
+        features_used: z.array(z.string()),
+        reports: z.array(z.object({
+          platform:    z.string(),
+          unsupported: z.array(z.object({
+            feature: z.string(),
+            reasons: z.array(z.object({ reason: z.string(), line: z.number() })),
+            notes:   z.string(),
+          })),
+        })),
+      }).optional(),
+    }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ tsx, platforms }) => {
-    interface Issue {
-      level:     'error' | 'warning';
-      kind:      (typeof ISSUE_KINDS)[number];
-      component?: string;
-      prop?:     string;
-      line:      number;
-      column?:   number;
-      message:   string;
-      suggestion?: string;
-    }
-    const issues: Issue[] = [];
-
-    let source: ts.SourceFile;
-    try { source = parseTsx(tsx); }
+    let linted: ReturnType<typeof lintScene>;
+    try { linted = lintScene(tsx, db); }
     catch (e) {
-      return { content: [{ type: 'text', text: `Parse error: ${(e as Error).message}` }] };
+      return { content: [{ type: 'text', text: `Parse error: ${(e as Error).message}` }], isError: true };
     }
-
-    // The checks below still run: the recovered tree drops what it cannot
-    // parse rather than inventing tags or props, so what they report was written.
-    const parseErrors = syntaxErrors(tsx);
-    for (const p of parseErrors.slice(0, MAX_PARSE_ERRORS)) {
-      issues.push({ level: 'error', kind: 'parse_error', line: p.line, column: p.column, message: p.message });
-    }
-    const unlistedParseErrors = Math.max(0, parseErrors.length - MAX_PARSE_ERRORS);
-
-    const components = buildComponentIndex(db);
-    // Build set of allowed prop names per component (incl. event names)
-    const allowedPropsByComponent = new Map<string, Set<string>>();
-    for (const [name, api] of components.entries()) {
-      const set = new Set<string>();
-      for (const p of api.props)  set.add(p.name);
-      for (const e of api.events) set.add(e.name);
-      allowedPropsByComponent.set(name, set);
-    }
-
-    const locallyBound = locallyBoundNames(source);
-    const consts = constInitializers(source);
-    const aliases = new Map(Object.entries(readIndexMeta<Record<string, TypeAlias>>(db, 'type_aliases') ?? {}));
-
-    walkJsx(source, (u) => {
-      if (!u.tag.startsWith('Viro') && !u.tag.startsWith('Studio')) return;
-
-      const api = components.get(u.tag);
-      if (!api) {
-        // A caller's own `Viro`-prefixed wrapper is not an unknown component.
-        if (locallyBound.has(u.tag)) return;
-        const suggestion = suggestComponent(u.tag, components.keys());
-        issues.push({
-          level: 'error', kind: 'unknown_component',
-          component: u.tag, line: u.line,
-          message: `Unknown component "${u.tag}"`,
-          ...(suggestion ? { suggestion: `Did you mean "${suggestion}"?` } : {}),
-        });
-        return;
-      }
-
-      const allowed = allowedPropsByComponent.get(u.tag);
-      if (!allowed || allowed.size === 0) return; // no schema → can't validate, skip
-
-      if (u.spreads.length > 0) {
-        issues.push({
-          level: 'warning', kind: 'spread_skipped',
-          component: u.tag, line: u.line,
-          message: `Spread attribute(s) on <${u.tag}>; can't validate ${u.spreads.length} prop${u.spreads.length === 1 ? '' : 's'} passed via spread.`,
-        });
-      }
-
-      const webOnly = new Set([...(api.web?.props ?? []), ...(api.web?.events ?? [])].map(p => p.name).filter(n => !allowed.has(n)));
-      const types = new Map(api.props.map(p => [p.name, p.type]));
-
-      for (const a of u.attrs) {
-        // Common React intrinsics that aren't in component schemas
-        if (a.name === 'key' || a.name === 'ref' || a.name === 'children') continue;
-        if (webOnly.has(a.name)) {
-          issues.push({
-            level: 'warning', kind: 'web_only_prop',
-            component: u.tag, prop: a.name, line: u.line,
-            message: `<${u.tag}> prop "${a.name}" is only read on the web renderer.`,
-          });
-        } else if (!allowed.has(a.name)) {
-          const suggestion = [...allowed].find(p => p.toLowerCase() === a.name.toLowerCase())
-            ?? [...allowed].find(p => p.toLowerCase().includes(a.name.toLowerCase().slice(0, 4)));
-          issues.push({
-            level: api.open ? 'warning' : 'error', kind: 'unknown_prop',
-            component: u.tag, prop: a.name, line: u.line,
-            message: api.open
-              ? `<${u.tag}> has no listed prop "${a.name}"; its props include a type this index cannot list, so it may still be valid`
-              : `<${u.tag}> has no prop "${a.name}"`,
-            ...(suggestion ? { suggestion: `Did you mean "${suggestion}"?` } : {}),
-          });
-        } else {
-          const type = types.get(a.name);
-          const problem = type && a.expr ? valueProblem(a.expr, shapeOf(type, aliases), aliases, consts) : null;
-          if (problem) {
-            issues.push({
-              level: 'error', kind: 'invalid_value',
-              component: u.tag, prop: a.name, line: a.line,
-              message: `<${u.tag}> ${a.name} is ${problem}`,
-            });
-          }
-        }
-      }
-    });
-
-    for (const s of structureWarnings(source, tsx, consts)) issues.push({ level: 'warning', ...s });
+    const { issues, unlistedParseErrors, source } = linted;
 
     const errors   = issues.filter(i => i.level === 'error').length;
     const warnings = issues.filter(i => i.level === 'warning').length;
@@ -901,6 +1660,7 @@ Args:
     const assets = findSceneAssets(source);
     if (assets.local.length > 0) {
       lines.push(`\n## Local files to provide (\`require(...)\`)\n`);
+      lines.push(`This check cannot see the project's files. Each one must exist at its path, relative to this file, or the app does not build ("Unable to resolve module"). For one the project does not have, tell the developer which file to add.\n`);
       for (const a of assets.local) lines.push(`- L${a.line} · _${a.kind}_ — \`${a.path}\``);
     }
     if (assets.remote.length > 0) {

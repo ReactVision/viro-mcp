@@ -10,7 +10,7 @@
  * Plus malformed source that must not crash the extractor.
  */
 import { describe, it, expect } from 'vitest';
-import { extractApi, extractNamedType, extractTypeAliases, classExtendsIdentifier } from '../indexer/ast.js';
+import { extractApi, extractExportedNames, extractNamedType, extractTypeAliases, classExtendsIdentifier } from '../indexer/ast.js';
 import ts from 'typescript';
 
 describe('extractApi', () => {
@@ -322,5 +322,23 @@ describe('extractTypeAliases', () => {
 
   it('returns an empty table for malformed source', () => {
     expect(() => extractTypeAliases('export type = [number,', 'Broken.ts')).not.toThrow();
+  });
+});
+
+describe('extractExportedNames', () => {
+  it('lists named, renamed and declared exports, types included', () => {
+    const src = `export { ViroBox, ViroNode as Node } from './components';
+      export type { ViroMaterial } from './components/Material';
+      export const VERSION = '1';
+      export function useGameLoop() {}
+      export class ViroThing {}
+      export type Alias = number;
+      const hidden = 1;
+      export * as Studio from './studio';`;
+    expect(extractExportedNames(src, 'index.ts')).toEqual(['Alias', 'Node', 'Studio', 'VERSION', 'ViroBox', 'ViroMaterial', 'ViroThing', 'useGameLoop']);
+  });
+
+  it('gives up on export *, whose names it cannot list', () => {
+    expect(extractExportedNames(`export { A } from './a';\nexport * from './b';`, 'index.ts')).toBeNull();
   });
 });

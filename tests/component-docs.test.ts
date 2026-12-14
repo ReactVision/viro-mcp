@@ -106,5 +106,6 @@ describe('reactviro_get_component', () => {
     const { content, structuredContent } = await call('reactviro_get_component', { name: 'ViroARPlaneSelector' });
     expect(content[0]!.text).toContain('`ar-plane-selector-needs-anchor-event-wiring`');
     expect(structuredContent?.known_traps).toHaveLength(1);
+    expect(structuredContent?.source).toContain('handleAnchorFound');
   });
 });

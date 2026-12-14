@@ -22,6 +22,8 @@ const ARG_ALIASES: Record<string, Record<string, string>> = {
   [`${P}_get_component_props`]: COMPONENT_NAME,
   [`${P}_find_symbol`]: { query: 'name', symbol: 'name' },
   [`${P}_find_native_bridge`]: { query: 'symbol', component: 'symbol' },
+  [`${P}_list_props`]: { name: 'prop' },
+  [`${P}_diagnose_error`]: { error: 'error_text' },
   [`${P}_list_examples`]: { pattern: 'search', query: 'search' },
   [`${P}_list_files`]: { query: 'path' },
   // `_get_docs` names a doc; its only other key is `list`, so none of these collides.
@@ -44,6 +46,16 @@ const ARG_ALIASES: Record<string, Record<string, string>> = {
   },
 };
 
+// These four lost `response_format` (their structuredContent already carries
+// the JSON). A client with a cached tool list may still send it, which their
+// .strict() schemas would reject.
+const FORMAT_ARG_DROPPED = new Set([
+  `${P}_list_components`,
+  `${P}_get_platform_matrix`,
+  `${P}_list_examples`,
+  `${P}_diagnose_error`,
+]);
+
 /** Mutates `body` (a JSON-RPC message or batch) in place; anything else is left untouched. */
 export function applyArgAliases(body: unknown): void {
   if (Array.isArray(body)) {
@@ -64,6 +76,7 @@ function applyToMessage(message: unknown): void {
   // optional arguments as well as tools with none. No tool takes it, and every
   // .strict() schema rejects it.
   delete record.random_string;
+  if (typeof m.params?.name === 'string' && FORMAT_ARG_DROPPED.has(m.params.name)) delete record.response_format;
   const aliases = typeof m.params?.name === 'string' ? ARG_ALIASES[m.params.name] : undefined;
   if (!aliases) return;
   for (const [alias, canonical] of Object.entries(aliases)) {

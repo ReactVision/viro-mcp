@@ -31,6 +31,7 @@ const db = {
     total: Object.keys(FILES).length,
     rows: Object.entries(FILES).map(([path, source]) => ({ path, size: source.length })),
   }),
+  getFile: (path: string) => (FILES[path] === undefined ? undefined : { path, source: FILES[path] }),
   search: ({ query }: { query: string }) => {
     const re = new RegExp(query, 'i');
     return Object.entries(FILES).flatMap(([path, source]) =>
@@ -58,10 +59,12 @@ const run = async (args: Record<string, unknown>) => {
 
 describe('list_examples component', () => {
   it('returns only the examples using the component, most occurrences first', async () => {
-    const result = await run({ component: 'PortalScene', response_format: 'json' });
+    const result = await run({ component: 'PortalScene' });
     expect(result.structuredContent?.component).toBe('ViroPortalScene');
-    expect(result.structuredContent?.examples.map((e) => e.name)).toEqual(['Portal', 'Mixed']);
-    expect(result.structuredContent?.examples[0]?.lines).toHaveLength(3);
+    // vendor/examples' portal sample, when present, uses it too.
+    const names = result.structuredContent?.examples.map((e) => e.name) ?? [];
+    expect(names.filter((n) => n !== 'portal')).toEqual(['Portal', 'Mixed']);
+    expect(result.structuredContent?.examples.find((e) => e.name === 'Portal')?.lines).toHaveLength(3);
   });
 
   it('prints up to three matching lines per example', async () => {
@@ -73,7 +76,7 @@ describe('list_examples component', () => {
   });
 
   it('combines with search', async () => {
-    const result = await run({ component: 'ViroPortalScene', search: 'mix', response_format: 'json' });
+    const result = await run({ component: 'ViroPortalScene', search: 'mix' });
     expect(result.structuredContent?.examples.map((e) => e.name)).toEqual(['Mixed']);
   });
 
