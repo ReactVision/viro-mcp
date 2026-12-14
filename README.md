@@ -129,7 +129,7 @@ Every tool is prefixed `reactviro_`. The tools below are all in this repository;
 
 **Only on the hosted server**
 
-The hosted server adds tools that run on ReactVision's infrastructure and aren't part of this repository: rendering a scene to screenshots, previewing a scene inside a recorded AR session, generating images and 3D models into your Studio library, converting Studio scenes and 8th Wall projects, and checking your team's usage. Your client lists them once connected.
+The hosted server adds tools that run on ReactVision's infrastructure and aren't part of this repository: Viro Live previews of your own code, rendering a scene to screenshots, previewing a scene inside a recorded AR session, a free pack of CC0 models, images and a video (`list_assets`), uploading a file from your machine into your Studio library (`upload_asset`, `complete_asset_upload`), generating images and 3D models into that library, converting Studio scenes and 8th Wall projects, and checking your team's usage. Its `get_scene_guide` says what a finished scene has. Your client lists them once connected.
 
 ## Authentication and usage
 

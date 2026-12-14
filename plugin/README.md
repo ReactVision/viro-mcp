@@ -2,7 +2,7 @@
 
 A plugin for Claude, Cursor and Google Antigravity for building ViroReact AR and VR experiences with ReactVision's hosted MCP server. It connects your agent to `https://mcp.reactvision.xyz/viro` and adds skills that tell it how to use its tools for each kind of task.
 
-With it, your agent can look up ViroReact components and props from the current source, find and explain example scenes, validate the scenes it writes and check which platforms they run on, check model budgets, show your scene in Viro Live (an interactive 3D preview of your own code), render scenes in recorded AR sessions, generate images and 3D models into your team's library, and migrate 8th Wall projects.
+With it, your agent can look up ViroReact components and props from the current source, find and explain example scenes, start from scene templates and samples built on viro's UI kit, use a free pack of models and images, validate the scenes it writes and check which platforms they run on, check model budgets, show your scene in Viro Live (an interactive 3D preview of your own code), render scenes in recorded AR sessions, upload your own files and generate images and 3D models into your team's library, and migrate 8th Wall projects.
 
 ## Install
 
@@ -47,10 +47,11 @@ Validation and previews do not replace testing on a physical device.
 
 ## Where your files go
 
-Where your agent can run shell commands, the skills upload files from your machine with a `curl` command written in the skill, instead of passing them through the chat. A tool's result supplies only the address and key, never the command:
+Where your agent can run shell commands, the skills upload files from your machine with a `curl` command written in the skill, instead of passing them through the chat. The agent takes only the address and key from a tool's result, and runs the command the skill gives even where the result also contains one:
 
 - Viro Live previews: the local models, images and media your scene imports go to `mcp.reactvision.xyz`, the server this plugin connects to.
 - 8th Wall migrations and code environment renders: the export zip or the code bundle goes to a signed upload link on ReactVision Studio's storage, which belongs to the same ReactVision account and team.
+- Team asset uploads, only when you ask for one: the file goes to a signed upload link on ReactVision Studio's storage and becomes an asset in your team's library, readable by anyone with its URL.
 
 The skills send nothing to any other service.
 
