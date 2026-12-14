@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "reactvision-xr-builder",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": {
     "name": "ReactVision",
     "url": "https://www.reactvision.xyz"
@@ -25,18 +25,21 @@
       "interface": {
         "displayName": "ReactVision XR Builder",
         "shortDescription": "Build and test ViroReact XR",
-        "longDescription": "Build and refine cross-platform ViroReact AR and VR experiences with ReactVision's hosted tools. Look up current component and prop schemas, explore documentation and real examples, validate scenes for the platforms you target, and check models against per-platform budgets. See your scene with Viro Live, an interactive 3D preview of your own code that updates as it changes, with an Inspect panel that lists its nodes, their details and its triangle and texture budgets. Turn your team's ReactVision Studio scenes into ViroReact code, and move an exported 8th Wall project to ViroReact, with its assets landed in your team's library. Sign in with a ReactVision Studio account to connect. With your team's recorded environments you can see scenes in captured real-world AR sessions, and you can generate images and 3D models into your team's asset library. Validation and previews do not replace testing on a physical device.",
+        "longDescription": "Build and refine cross-platform ViroReact AR and VR experiences with ReactVision's hosted tools. Look up current component and prop schemas, explore documentation, real examples and scene templates and samples to start from, use a free pack of CC0 models and images, validate scenes for the platforms you target, and check models against per-platform budgets. See your scene with Viro Live, an interactive 3D preview of your own code that updates as it changes, with an Inspect panel that lists its nodes, their details and its triangle and texture budgets. Turn your team's ReactVision Studio scenes into ViroReact code, and move an exported 8th Wall project to ViroReact, with its assets landed in your team's library. Sign in with a ReactVision Studio account to connect. With your team's recorded environments you can see scenes in captured real-world AR sessions, and you can upload your own files or generate images and 3D models into your team's asset library. Validation and previews do not replace testing on a physical device.",
         "category": "Developer Tools",
         "capabilities": [
           "Look up ViroReact components and props",
           "Find and explain example scenes",
+          "Start from scene templates and samples",
+          "Use free models and images",
           "Write and validate scenes for each platform",
           "Convert Studio scenes to code",
           "Preview scenes live in 3D",
           "Check scenes for performance",
           "Migrate 8th Wall projects",
           "Render scenes in recorded AR sessions",
-          "Generate images and 3D models"
+          "Generate images and 3D models",
+          "Upload files to your team's library"
         ],
         "defaultPrompt": [
           "Help me build a ViroReact AR scene. Ask what it should do and which devices it targets, then create and validate it.",
@@ -104,7 +107,7 @@
         "commerce_description": "This plugin does not sell products or process payments. Users sign in to an existing ReactVision Studio account."
       },
       "publication": {
-        "release_notes": "A new spatial anchors skill helps choose between plane, image, cloud, geospatial and VPS anchors and co-location, and names the docs and examples to read for each. Every skill now says how to connect the ReactVision server when its tools are not available. The getting-started skill's description is now valid YAML, so tools that parse it strictly no longer skip the skill."
+        "release_notes": "The skills now start a scene from one of ReactVision's templates or samples where one fits, copied whole, and build text, buttons and panels from viro's UI kit, with textures from ViroUI.surface(), particle images from ViroUI.sprite() and sound effects from ViroSynth; these need ViroReact 3.5.0 or later. They use the free asset pack for models and images, and can add a file from your machine to your team's library. Viro Live checks can throw a physics body, and previews return the same validation as validate_scene, which the skills now run on each file whole and as written. Every skill reads the scene guide before writing a scene, and getting-started can be followed from a pasted link before anything is installed."
       }
     }
   }
