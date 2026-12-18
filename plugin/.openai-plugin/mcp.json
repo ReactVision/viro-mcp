@@ -7,7 +7,13 @@
       "extensions": {
         "com.openai": {
           "auth": {
-            "type": "oauth"
+            "type": "oauth",
+            "authorizationUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/authorize",
+            "tokenUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/token",
+            "registrationUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/clients/register",
+            "client": {
+              "mode": "dcr"
+            }
           }
         }
       }
