@@ -18,8 +18,8 @@ This skill works through the `reactvision-viro` MCP server at `https://mcp.react
 
 1. Ask which platforms the scene targets. Meta Quest has the tightest budgets.
 2. Call `reactviro_validate_scene` on each scene file, whole and as written. Its result lists the scene's models, textures and sounds, local and remote.
-3. Call `reactviro_check_performance_budget` with the remote GLB and glTF URLs (up to 10 a call) and the target platforms (`quest`, `mobile-ar`, `visionos`, `web`). It reports triangles and texture size against rough per-platform budgets.
-   - It reads GLB, and glTF with embedded buffers only. A glTF with an external `.bin`, and VRX, FBX and OBJ, are reported as unsupported, not measured.
+3. Call `reactviro_check_performance_budget` with the remote GLB, glTF and OBJ URLs (up to 10 a call) and the target platforms (`quest`, `mobile-ar`, `visionos`, `web`). It reports the triangles drawn and each texture's download size, pixel size and estimated GPU memory against rough per-platform budgets.
+   - Textures in separate files (a glTF's external images, an OBJ's `.mtl`) are not fetched. Those checks come back as unknown, not as a pass: say which ones were not measured. FBX and VRX cannot be measured.
    - Its budgets are rough guidance: "within budget" means no obvious problem, "over budget" means worth a look. Say so when you report them.
 4. Open the scene in Viro Live (`reactviro_live_preview`) and ask the developer to open Inspect. It shows the frame rate, draw calls, triangles and texture memory of the last frame, each model's triangles against the budgets, and the parts inside a selected model with their triangle counts. Ask them for the figures; you are not sent them, except for a model they select.
 5. The preview's frame rate is the browser's, not the device's. Use it to compare before and after a change, not as the device's number.
@@ -27,7 +27,7 @@ This skill works through the `reactvision-viro` MCP server at `https://mcp.react
 ## Common costs and what to do
 
 - **Too many triangles** in a model: reduce it in the modelling tool or with a glTF optimiser, or use a lower-detail version for the target. The part list in Inspect shows which part carries the triangles.
-- **Large textures**: a 4096 px texture costs about 16 times a 1024 px one. Resize textures to what the object's size on screen needs.
+- **Large textures**: a 4096 px texture costs about 16 times a 1024 px one. The GPU holds it decoded, so a 1 MB JPEG at 2048 px takes about 21 MB; go by the budget check's GPU memory, not the file size. Resize textures to what the object's size on screen needs.
 - **Many draw calls**: each mesh and material is at least one. Merge static meshes that share a material, and reuse materials instead of near-duplicates.
 - **Lights and shadows**: each shadow-casting light adds a render pass. Keep shadows to the lights that need them.
 - **Meta Quest**: check the scene against `reactviro_get_platform_matrix` and the Quest setup doc (`reactviro_get_docs` with `QUEST_SETUP`) before tuning, since some effects behave differently there.
