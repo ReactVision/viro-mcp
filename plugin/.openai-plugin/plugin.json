@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "reactvision-xr-builder",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "author": {
     "name": "ReactVision",
     "url": "https://www.reactvision.xyz"
@@ -107,7 +107,7 @@
         "commerce_description": "This plugin does not sell products or process payments. Users sign in to an existing ReactVision Studio account."
       },
       "publication": {
-        "release_notes": "The skills now start a scene from one of ReactVision's templates or samples where one fits, copied whole, and build text, buttons and panels from viro's UI kit, with textures from ViroUI.surface(), particle images from ViroUI.sprite() and sound effects from ViroSynth; these need ViroReact 3.5.0 or later. They use the free asset pack for models and images, and can add a file from your machine to your team's library. Viro Live checks can throw a physics body, and previews return the same validation as validate_scene, which the skills now run on each file whole and as written. Every skill reads the scene guide before writing a scene, and getting-started can be followed from a pasted link before anything is installed."
+        "release_notes": "The performance-review skill now checks OBJ models as well as GLB and glTF, and judges textures by the GPU memory the budget check estimates, not their file size. Textures the check cannot fetch (a glTF's external images, an OBJ's .mtl) are reported as not measured rather than passed."
       }
     }
   }
