@@ -17,19 +17,6 @@
             },
             "resource": "https://mcp.reactvision.xyz/viro",
             "baseScopes": [],
-            "scopesSupported": [
-              "openid",
-              "profile",
-              "email",
-              "phone",
-              "offline_access"
-            ],
-            "tokenEndpointAuthMethodsSupported": [
-              "client_secret_basic",
-              "client_secret_post",
-              "none"
-            ],
-            "authorizationResponseIssParameterSupported": false,
             "oidcEnabled": true,
             "oidcConfigurationUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/.well-known/openid-configuration",
             "oidcUserinfoEndpoint": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/userinfo",
