@@ -8,12 +8,38 @@
         "com.openai": {
           "auth": {
             "type": "oauth",
+            "authorizationServerBase": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1",
             "authorizationUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/authorize",
             "tokenUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/token",
             "registrationUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/clients/register",
             "client": {
               "mode": "dcr"
-            }
+            },
+            "resource": "https://mcp.reactvision.xyz/viro",
+            "baseScopes": [],
+            "scopesSupported": [
+              "openid",
+              "profile",
+              "email",
+              "phone",
+              "offline_access"
+            ],
+            "tokenEndpointAuthMethodsSupported": [
+              "client_secret_basic",
+              "client_secret_post",
+              "none"
+            ],
+            "authorizationResponseIssParameterSupported": false,
+            "oidcEnabled": true,
+            "oidcConfigurationUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/.well-known/openid-configuration",
+            "oidcUserinfoEndpoint": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/userinfo",
+            "oidcScopesSupported": [
+              "openid",
+              "profile",
+              "email",
+              "phone",
+              "offline_access"
+            ]
           }
         }
       }
