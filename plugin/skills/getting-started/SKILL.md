@@ -91,7 +91,7 @@ Viro Live is ReactVision's live scene preview; call it that when you talk to the
 
 ## Validate and test
 
-1. Call `reactviro_validate_scene` on each scene file, whole and as written, with `platforms` set to each requested target, and again after changing it. A trimmed or pasted-together copy hides warnings. The live preview tools return the same checks for the files they are sent. Treat it as component-name and prop-shape validation, not a full TypeScript check, and resolve or clearly report what a platform does not support.
+1. Call `reactviro_validate_scene` on each scene file, whole and as written, with `platforms` set to each requested target, and again after changing it. A trimmed or pasted-together copy hides warnings. `reactviro_live_preview` and `reactviro_update_live_preview` return the same code checks for the files they are sent, without the platform support report. Treat it as component-name and prop-shape validation, not a full TypeScript check, and resolve or clearly report what a platform does not support.
 2. When the scene references assets, read the asset list in `reactviro_validate_scene`'s result. A local model or image the project does not have yet can come from `reactviro_list_assets`. Use `reactviro_check_performance_budget` for applicable model URLs; state its format and budget limits. For a slow or heavy scene, follow the `performance-review` skill.
 3. To show the developer a scene, use Viro Live (above), and check an open preview with `reactviro_screenshot_live_preview` or `reactviro_interact_live_preview` (taps, camera walks, animations). `reactviro_render_scene` is for what Viro Live does not take: a Studio scene as JSON (`format: "studio_json"`), or a quick check of one self-contained TSX string with no preview open. It substitutes placeholders for local assets unless real asset URLs are provided.
 4. Before selecting a project, environment, or team asset, call `reactviro_list_studio_content` and use its returned IDs. Do not guess IDs.
@@ -100,7 +100,7 @@ Viro Live is ReactVision's live scene preview; call it that when you talk to the
 
 ## Generate assets
 
-Before generating, check whether `reactviro_list_assets`, the free pack of CC0 models, images and a video, already has what the scene needs; it is not billed. To add a file from the developer's computer to the team's Studio asset library, use `reactviro_upload_asset` and `reactviro_complete_asset_upload` as the `viro-live-preview` skill describes.
+Before generating, check whether `reactviro_list_assets`, the free pack of CC0 or public-domain models, images and a video, already has what the scene needs; listing it costs only an ordinary lookup, and there is no generation charge for its files. To add a file from the developer's computer to the team's Studio asset library, use `reactviro_upload_asset` and `reactviro_complete_asset_upload` as the `viro-live-preview` skill describes.
 
 `reactviro_generate_image` and `reactviro_generate_3d_model` save their output to the team's Studio asset library and are billed to the team. Confirm the prompt and quality with the user before calling either, and use the default quality unless they ask for more. 3D generation is asynchronous: poll `reactviro_get_3d_model_task` until it completes, then report the triangle count and any platform it flags as over budget before placing the model in a scene. `reactviro_get_usage` reports how much of the team's budget is used.
 

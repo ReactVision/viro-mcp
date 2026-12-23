@@ -1,6 +1,6 @@
 # ReactVision XR Builder
 
-A plugin for Claude, Cursor and Google Antigravity for building ViroReact AR and VR experiences with ReactVision's hosted MCP server. It connects your agent to `https://mcp.reactvision.xyz/viro` and adds skills that tell it how to use its tools for each kind of task.
+A plugin for Claude, ChatGPT, Codex, Cursor and Google Antigravity for building ViroReact AR and VR experiences with ReactVision's hosted MCP server. It connects your agent to `https://mcp.reactvision.xyz/viro` and adds skills that tell it how to use its tools for each kind of task.
 
 With it, your agent can look up ViroReact components and props from the current source, find and explain example scenes, start from scene templates and samples built on viro's UI kit, use a free pack of models and images, validate the scenes it writes and check which platforms they run on, check model budgets, show your scene in Viro Live (an interactive 3D preview of your own code), render scenes in recorded AR sessions, upload your own files and generate images and 3D models into your team's library, and migrate 8th Wall projects.
 
@@ -17,6 +17,8 @@ On Claude Code before 2.1.275, run `/plugin marketplace add ReactVision/viro-mcp
 In Cursor: copy this repository's `plugin` folder to `~/.cursor/plugins/local/reactvision-xr-builder`, then restart Cursor or run Developer: Reload Window. On a Teams or Enterprise plan, an admin can instead add the repository as a team marketplace (Dashboard → Plugins & MCPs → Team Marketplaces → Add Marketplace → Import from Repo, paste `https://github.com/ReactVision/viro-mcp`); members then open Customize in the sidebar, find the `reactvision-xr-builder` plugin, select Install and choose a project or user scope.
 
 In Google Antigravity: clone this repository and run `agy plugin install ./viro-mcp/plugin`, or copy the `plugin` folder to `~/.gemini/config/plugins/reactvision-xr-builder` (all workspaces) or `.agents/plugins/reactvision-xr-builder` (one workspace).
+
+In ChatGPT and Codex: install [ReactVision XR Builder](https://chatgpt.com/plugins/plugin_asdk_app_6af5f39a383881918c111b771eb6afc3) from the plugin directory.
 
 In any other agent the [skills CLI](https://github.com/vercel-labs/skills) supports, install the skills without the plugin:
 
@@ -47,7 +49,7 @@ Validation and previews do not replace testing on a physical device.
 
 ## Where your files go
 
-Where your agent can run shell commands, the skills upload files from your machine with a `curl` command written in the skill, instead of passing them through the chat. The agent takes only the address and key from a tool's result, and runs the command the skill gives even where the result also contains one:
+Where your agent can run shell commands, the skills upload files from your machine with a `curl` command written in the skill, instead of passing them through the chat. The agent takes only the values the command needs (the address, the key and, for team assets, the content type) from a tool's result, and runs the command the skill gives even where the result also contains one:
 
 - Viro Live previews: the local models, images and media your scene imports go to `mcp.reactvision.xyz`, the server this plugin connects to.
 - 8th Wall migrations and code environment renders: the export zip or the code bundle goes to a signed upload link on ReactVision Studio's storage, which belongs to the same ReactVision account and team.

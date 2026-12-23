@@ -17,8 +17,8 @@ This skill works through the `reactvision-viro` MCP server at `https://mcp.react
 ## Find where they are
 
 1. Read `@reactvision/react-viro` from the project's `package.json` (and the lockfile for the exact version), along with `react-native`, `expo` if present, and any `@reactvision/*` packages.
-2. Call `reactviro_changelog_since` with the installed version. It returns every changelog entry from that version to the newest.
-3. Read the release notes with `reactviro_get_docs` (`RELEASE_NOTES`, and `README` for the supported React Native and Expo versions). If the project uses the web renderer, visionOS or Quest, read their notes too (`viro-web-renderer` release notes, `VISIONOS_SETUP`, `QUEST_SETUP`).
+2. Call `reactviro_changelog_since` with the installed version. It returns the entries from that version (included) to the newest, newest first, up to 60,000 characters by default. If `omitted_versions` is not empty, call again with the same `version` and a larger `max_chars` (up to 250000). If releases are still omitted, read them in `CHANGELOG` with `reactviro_get_docs` before planning.
+3. Read the release notes with `reactviro_get_docs` (`RELEASE_NOTES`), and the supported React Native, Expo and peer package versions with `reactviro_get_file` (`ViroWorkspace/viro/package.json`, `peerDependencies`). If the project uses the web renderer, visionOS or Quest, read their notes too (`viro-web-renderer` release notes, `VISIONOS_SETUP`, `QUEST_SETUP`).
 
 ## Work out what affects this project
 

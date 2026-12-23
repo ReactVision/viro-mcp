@@ -24,29 +24,29 @@ This skill works through the `reactvision-viro` MCP server at `https://mcp.react
 
 Versions move, so read them rather than assuming:
 
-1. `reactviro_get_docs` with `README` for the supported platforms, the React Native and Expo versions the current release needs, and the installation steps.
-2. `reactviro_get_platform_matrix` for what each platform supports.
+1. `reactviro_get_docs` with `README` for the supported platforms. For the React Native and Expo versions the current release needs, read the top of https://viro-community.readme.io/docs/installation-instructions.
+2. `reactviro_get_platform_matrix` for what iOS, Android, Meta Quest and visionOS support (it does not cover the web; use the web docs in step 3).
 3. Per platform: `QUEST_SETUP` for Meta Quest, `VISIONOS_SETUP` for visionOS, `INTEGRATION` and `USAGE` for the web renderer.
-4. The full installation guide, with permissions and build configuration, is at https://viro-community.readme.io/docs/installation-instructions.
+4. Installation, with permissions and build configuration: https://viro-community.readme.io/docs/integrating-with-expo (Expo) or https://viro-community.readme.io/docs/integrating-viroreact-with-react-native-no-expo (React Native CLI).
 
 ## New Expo app
 
-The quickest start is ReactVision's starter kit: https://github.com/ReactVision/expo-starter-kit-typescript. Clone it and follow its README.
+The quickest start is ReactVision's starter kit: https://github.com/ReactVision/expo-starter-kit-typescript. Clone it, follow its README, then check the installed `@reactvision/react-viro` version and upgrade to 3.5.0 or later if it is older (the lockfile may pin an earlier one).
 
 ## Adding ViroReact to an app
 
 1. Install `@reactvision/react-viro`.
-2. Expo: add `@reactvision/react-viro` to `plugins` in the app config. Its options include `ios.cameraUsagePermission` (the camera prompt's text, needed for AR) and `android.xRMode` (`AR`, `GVR`, `OVR_MOBILE`, `QUEST`). The installation guide lists the rest; do not guess option names.
-3. React Native CLI: follow the installation guide's iOS and Android steps.
+2. Expo: add `@reactvision/react-viro` to `plugins` in the app config. Its options include `ios.cameraUsagePermission` (replaces the default camera prompt text), `android.xRMode` (`AR`, `GVR`, `OVR_MOBILE`, `QUEST`) and, for Quest, `android.questAppId`. https://viro-community.readme.io/docs/integrating-with-expo and `QUEST_SETUP` list more; do not guess option names.
+3. React Native CLI: follow the iOS and Android steps at https://viro-community.readme.io/docs/integrating-viroreact-with-react-native-no-expo.
 4. ViroReact is a native module, so it does not run in Expo Go. Build a development build (`expo prebuild` then `expo run:ios` or `expo run:android`, or EAS), and run it on a physical device: AR needs a real camera.
 5. Optional packages, only when needed: `@reactvision/react-viro-face-tracking` for front-camera face AR (it adds the iOS TrueDepth API, which App Store review checks), `@reactvision/react-viro-onnx` for on-device object detection, `@reactvision/viro-web-renderer` for the web.
 
 ## First scene
 
 1. Read `reactviro_get_scene_guide`, then write the scene TSX from the props `reactviro_get_component_props` returns, shaped to what the developer wants and finished as the guide describes (lit, with shadows, in frame). Where a template matches (`reactviro_list_examples` with `tags: ["template"]`), start from it and copy it whole; from the feature demos take only how an API is called, not their look. Text, buttons and panels come from viro's UI kit, imported from `@reactvision/react-viro`, which needs version 3.5.0 or later.
-2. Run `reactviro_validate_scene` on each scene file, whole and as written, with `platforms` set to the developer's targets, and resolve or report what a platform does not support.
+2. Run `reactviro_validate_scene` on each scene file, whole and as written, with `platforms` set to the developer's targets among `ios`, `android`, `quest` and `visionos` (there is no `web` value: check web support in the `INTEGRATION` and `USAGE` docs), and resolve or report what a platform does not support.
 3. Show it with Viro Live (`reactviro_live_preview`) so the developer sees it before building.
-4. Wire it into the app with `ViroARSceneNavigator` (AR) or `ViroVRSceneNavigator` (VR), and list any assets it needs (`reactviro_validate_scene` returns them).
+4. Wire it into the app with `ViroARSceneNavigator` (phone AR) or, when Meta Quest or visionOS is a target, `ViroXRSceneNavigator` (`arInitialScene` and `vrInitialScene`, or `initialScene` for both). Use `ViroVRSceneNavigator` for Cardboard VR on phones, never as a Quest panel screen. List any assets the scene needs (`reactviro_validate_scene` returns them).
 
 ## Report honestly
 

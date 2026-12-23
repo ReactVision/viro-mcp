@@ -25,7 +25,7 @@ Ask for whatever is missing:
 
 ## Match it against known issues
 
-1. Call `reactviro_diagnose_error` with the error text or log. It matches curated known traps (symptom, cause, fix) and falls back to searching the docs and changelog.
+1. Call `reactviro_diagnose_error` with the error text or log. It matches curated known traps (symptom, cause, fix) and falls back to searching the indexed ViroReact source, examples, docs and changelog.
 2. A match means the text overlaps a known issue, not that it is the same cause. Check the explanation against what the developer sees before applying the fix.
 3. Call `reactviro_changelog_since` with their version: a newer release may already fix it.
 4. Release-only Android crashes: Expo SDK 58 turns R8 code shrinking on for release builds. Read the README's Android release build note (`reactviro_get_docs` with `README`) before changing ProGuard or R8 settings.

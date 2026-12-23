@@ -22,7 +22,7 @@ The ViroReact MCP server gives your coding agent structured, source-level knowle
 
 Connect it to Claude, ChatGPT, Codex, Cursor or any other MCP client, and your agent can look up every component's props and events, find working example scenes, validate the scenes it writes, check what runs on which platform, and diagnose errors against known issues. No hunting through docs, no guesswork.
 
-This repository holds the server's knowledge layer: the indexer and every read-only tool, which you can read, run locally and contribute to. You don't need it to use the server; connect to the hosted one below.
+This repository holds the server's knowledge layer: the indexer and the read-only knowledge tools, which you can read, run locally and contribute to. You don't need it to use the server; connect to the hosted one below.
 
 ## Connect
 
@@ -99,7 +99,7 @@ Add `--skill <name>` to install one skill. This copies the skills only, so conne
 
 #### Releasing the plugin
 
-Each host has its own manifest in `plugin/`: `.claude-plugin/`, `.cursor-plugin/`, `.antigravity-plugin/` (with `mcp_config.json`) and `.openai-plugin/` (ChatGPT and Codex). They share `skills/` and `assets/`. To release a version:
+Each host has its own manifest in `plugin/`: `.claude-plugin/`, `.cursor-plugin/`, `.antigravity-plugin/` (its server config is `plugin/mcp_config.json`) and `.openai-plugin/` (ChatGPT and Codex). They share `skills/` and `assets/`. To release a version:
 
 1. Set the same `version` in all four manifests. `npm run plugin:check` (also run in CI) fails when their name, version, description or server URL differ.
 2. In `plugin/.openai-plugin/plugin.json`, update `extensions.com.openai.publication.release_notes`, and the review test cases if the tools they name changed.
@@ -129,11 +129,11 @@ Every tool is prefixed `reactviro_`. The tools below are all in this repository;
 
 **Only on the hosted server**
 
-The hosted server adds tools that run on ReactVision's infrastructure and aren't part of this repository: Viro Live previews of your own code, rendering a scene to screenshots, previewing a scene inside a recorded AR session, a free pack of CC0 models, images and a video (`list_assets`), uploading a file from your machine into your Studio library (`upload_asset`, `complete_asset_upload`), generating images and 3D models into that library, converting Studio scenes and 8th Wall projects, and checking your team's usage. Its `get_scene_guide` says what a finished scene has. Your client lists them once connected.
+The hosted server adds tools that run on ReactVision's infrastructure and aren't part of this repository: Viro Live previews of your own code, rendering a scene to screenshots, rendering a clip of a scene inside a recorded AR session and analysing such recordings, checking a 3D model against performance budgets, a free pack of CC0 or public-domain models, images and a video (`list_assets`), listing your Studio content, uploading a file from your machine into your Studio library (`upload_asset`, `complete_asset_upload`), generating images and 3D models into that library, converting Studio, Unity and HoloLens scenes and 8th Wall projects, and checking your team's usage. Its `get_scene_guide` says what a finished scene has. Your client lists them once connected.
 
 ## Authentication and usage
 
-The hosted server uses OAuth 2.1 ("Sign in with ReactVision"). A request without a token gets a `401` pointing at [`/.well-known/oauth-protected-resource`](https://mcp.reactvision.xyz/.well-known/oauth-protected-resource), the client runs OAuth with PKCE, and you pick the team to bill on ReactVision's consent screen. Tokens are never stored by the server. Every tool call is metered against that team's plan; ask your agent to call `reactviro_get_usage` to see what's left.
+The hosted server uses OAuth 2.1 ("Sign in with ReactVision"). A request without a token gets a `401` pointing at [`/.well-known/oauth-protected-resource`](https://mcp.reactvision.xyz/.well-known/oauth-protected-resource), the client runs OAuth with PKCE, and you pick the team to bill on ReactVision's consent screen. The server never writes your token to disk; a Viro Live preview keeps it in memory while the preview lasts, so its page can start renders and load your team's scans and recordings. Tool calls are metered against that team's plan; ask your agent to call `reactviro_get_usage`, which is free, to see what's left.
 
 ## Running it locally
 
@@ -145,7 +145,7 @@ npm run index            # build knowledge/reactviro.db from a local ViroWorkspa
 npm run dev              # http://127.0.0.1:3000/viro
 ```
 
-The indexer reads a `ViroWorkspace` checkout containing [`viro`](https://github.com/ReactVision/viro) and, if present, its `docs`, `showcase`, `react-viro-onnx` and `react-viro-face-tracking` siblings; anything missing is skipped. By default it looks two directories above the working directory, so clone this repository into `ViroWorkspace/`, or set `PROJECT_DIR` to the folder that contains `ViroWorkspace`. Component props and events are extracted with the TypeScript compiler API at index time; nothing is parsed at query time.
+The indexer reads a `ViroWorkspace` checkout containing [`viro`](https://github.com/ReactVision/viro) and, if present, its `docs`, `showcase`, `react-viro-onnx`, `react-viro-face-tracking`, `visionos-template`, `react-native-visionos`, `virocore` and `viro-web-renderer` siblings (from the last two only the release notes); anything missing is skipped. By default it looks two directories above the working directory, so clone this repository into `ViroWorkspace/`, or set `PROJECT_DIR` to the folder that contains `ViroWorkspace`. Component props and events are extracted with the TypeScript compiler API at index time, not at query time. `validate_scene` uses the same compiler to parse the TSX you send it.
 
 `list_examples`, `get_example` and `validate_scene` also read `vendor/examples`, which is not committed: viro's scene templates and samples (`examples/scenes`) and its UI kit (`components/UI`), copied with viro's `LICENSE`. Run `npm run vendor:examples` to write it from the viro checkout beside this repository (`VIRO_DIR` to name another). Without it the examples tools list the indexed showcase examples only, and the tests that need it are skipped.
 
@@ -161,8 +161,8 @@ npm run build && npm start
 
 - `config.ts`: what gets indexed, and the tool prefix. Change indexing behaviour here, not in the indexer.
 - `indexer/`: walks the source, extracts the API surface, writes SQLite + FTS5 (plus embeddings when `AI_GATEWAY_URL` and `AI_GATEWAY_KEY` are set).
-- `src/tools/`: one module per tool group; `custom.ts` wires them up.
-- `data/`: curated knowledge edited by hand (platform matrix, known issues, AR domain reference). No re-index needed after editing.
+- `src/tools/`: one module per tool group; `custom.ts` wires them up, except the generic `files.ts`, which `src/index.ts` registers.
+- `data/`: curated knowledge edited by hand (platform matrix, component features, known issues, AR domain reference). No re-index needed after editing.
 - `vendor/examples/` (not committed): viro's templates, samples and UI kit, written by `npm run vendor:examples`. Edit them in viro, not here.
 
 ### Contributing
