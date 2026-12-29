@@ -87,7 +87,7 @@ If a detail is unknown, offer a sensible default and keep moving. Do not ask the
 
 ## Show the scene with Viro Live
 
-Viro Live is ReactVision's live scene preview; call it that when you talk to the user. When the user wants to see a scene, or after you change one, open it with `reactviro_live_preview`, and change an open preview with `reactviro_update_live_preview` rather than opening another. The `viro-live-preview` skill has the details: which files to pass, assets, checking changes yourself, and the Inspect panel.
+Viro Live is ReactVision's live scene preview; call it that when you talk to the user. When the user wants to see a scene, or after you change one, open it with `reactviro_live_preview`, and change an open preview rather than opening another. The `viro-live-preview` skill has the details: sending the project's files with one command where you have a shell, and passing them in the call where you do not, updating an open preview, assets, checking changes yourself, and the Inspect panel.
 
 ## Validate and test
 

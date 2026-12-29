@@ -37,7 +37,7 @@ Look up any prop or component you recommend with `reactviro_get_component_props`
 
 ## Check the change
 
-After each change, call `reactviro_update_live_preview`, ask the developer for the new Inspect figures, and rerun `reactviro_check_performance_budget` for a changed model. Report the before and after numbers.
+After each change, update the open preview as the `viro-live-preview` skill describes, ask the developer for the new Inspect figures, and rerun `reactviro_check_performance_budget` for a changed model. Report the before and after numbers.
 
 ## Report honestly
 

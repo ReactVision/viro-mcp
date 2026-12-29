@@ -51,7 +51,7 @@ Validation and previews do not replace testing on a physical device.
 
 Where your agent can run shell commands, the skills upload files from your machine with a `curl` command written in the skill, instead of passing them through the chat. The agent takes only the values the command needs (the address, the key and, for team assets, the content type) from a tool's result, and runs the command the skill gives even where the result also contains one:
 
-- Viro Live previews: the local models, images and media your scene imports go to `mcp.reactvision.xyz`, the server this plugin connects to.
+- Viro Live previews: your project's source files, models, images and media go to `mcp.reactvision.xyz`, the server this plugin connects to. Dot files such as `.env`, key files, dependencies and build output are left out, and the preview keeps only the files your scenes import.
 - 8th Wall migrations and code environment renders: the export zip or the code bundle goes to a signed upload link on ReactVision Studio's storage, which belongs to the same ReactVision account and team.
 - Team asset uploads, only when you ask for one: the file goes to a signed upload link on ReactVision Studio's storage and becomes an asset in your team's library, readable by anyone with its URL.
 

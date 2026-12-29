@@ -24,17 +24,36 @@ Write anything beyond one object as several files in the project (the scene, a d
 
 Call `reactviro_live_preview` when the developer wants to see a scene, or after you write or change one.
 
-- Read the files from the project and pass them as `files`, keyed by path from the project root. Write a new scene to the project first, then pass those files, rather than composing one long file for the preview.
-- `entry` is the scene file whose default export is the `ViroARScene` or `ViroScene` (for example `components/ar-scenes/OpeningScene.tsx`). It is not an app entry that pulls in expo-router or native UI.
-- Include every local file the entry imports, directly or through scenes it navigates to. If the tool names a missing file, add it and call again.
-- To let the developer look through the app rather than one scene, also pass the other scene files in `scenes`, with the files they import. The preview opens on `entry` and offers the rest in a scene picker.
-- The result includes `validation`, `reactviro_validate_scene`'s checks on the files sent. Fix what it reports as you would the screenshot's warnings.
+- Write a new scene to the project first, rather than composing one long file for the preview.
+- `entry` is the scene file whose default export is the `ViroARScene` or `ViroScene`, by its path from the project root (for example `components/ar-scenes/OpeningScene.tsx`). It is not an app entry that pulls in expo-router or native UI.
+- To let the developer look through the app rather than one scene, also name the other scene files in `scenes`. The preview opens on `entry` and offers the rest in a scene picker.
+
+### With a shell (Claude Code, Codex, Cursor)
+
+Call it with `entry` and without `files`, so the code does not have to be repeated in the call. The preview opens on a waiting message. Then send the project folder with this command, which brings the source files and the local models, images and media together. Put between the single quotes the project root's path on disk and, from the tool's result, the `source_upload_key` and the `preview_id`. Both are only letters, digits, `-` and `_`; if either holds anything else, do not run the command.
+
+```bash
+(cd '<the project root>' && tar -czf - --exclude=node_modules --exclude='.[a-zA-Z]*' --exclude=./ios --exclude=./android --exclude=./dist --exclude=./build --exclude=./web-build --exclude='*.p8' --exclude='*.p12' --exclude='*.pem' --exclude='*.key' --exclude='*.jks' --exclude='*.keystore' --exclude=google-services.json --exclude=GoogleService-Info.plist --exclude=credentials.json . | curl -sS --fail-with-body -T - -H 'x-upload-key: <source_upload_key>' 'https://mcp.reactvision.xyz/preview/<preview_id>/source')
+```
+
+- It leaves out dot files such as `.env`, key files, dependencies and build output, and the preview keeps only the files the scenes import. It needs bash or zsh (Git Bash on Windows).
+- It prints the scenes, the files kept, and in `placeholders` the local assets that did not arrive. A scene that does not compile prints the error, exits non-zero and leaves the preview as it was.
+- If it names an imported file the project does have, one of the `--exclude` names matches that file's folder: take that one out and run it again.
+- An upload is refused over about 100 MB (error 413). Leave out the largest files with one more `--exclude`, such as `--exclude='*.mp4'`, then upload each one the scenes import as described under Assets.
+- Its answer includes `validation`, `reactviro_validate_scene`'s checks on the files that changed. Fix what it reports as you would the screenshot's warnings.
+
+### Without a shell, or when the result has no `source_upload_key`
+
+Read the files from the project and pass them as `files`, keyed by path from the project root. Where a preview is already open and waiting for its files, pass them to `reactviro_update_live_preview` instead.
+
+- Include every local file the entry and the other scenes import, directly or through scenes they navigate to. If the tool names a missing file, add it and call again.
+- The result includes `validation`, the same checks on the files sent.
 
 ## Assets
 
 Local models and images show as placeholders until the preview has the real files.
 
-- With a shell (Claude Code, Codex, Cursor), upload each local model, image or media file the scene's code imports with this command, run once per file. Put between the single quotes the file's path on disk, the `asset_upload_key` and `preview_id` from the tool's result, and the file's path from the project root, URL-encoded (a path that starts with `../` is encoded whole, slashes included). The open preview swaps to each file as it arrives.
+- The project upload above brings them. For a preview opened with `files`, or a file left out of that upload, and with a shell, upload each local model, image or media file the scene's code imports with this command, run once per file. Put between the single quotes the file's path on disk, the `asset_upload_key` and `preview_id` from the tool's result, and the file's path from the project root, URL-encoded (a path that starts with `../` is encoded whole, slashes included). The open preview swaps to each file as it arrives.
 
   ```bash
   curl -sS --fail-with-body --retry 3 -T '<the file on disk>' -H 'x-upload-key: <asset_upload_key>' 'https://mcp.reactvision.xyz/preview/<preview_id>/upload/<path from the project root>'
@@ -57,16 +76,17 @@ Local models and images show as placeholders until the preview has the real file
 
 ## Keep it in step with the code
 
-- After changing a previewed scene, call `reactviro_update_live_preview` with the `preview_id` and only what changed: `edits` (text replacements) for small changes, `files` for new or rewritten files. The open preview swaps to the new code in place.
+- After changing the files of a preview opened with the project upload, run the same command again. The open preview swaps to the new code and assets in place. It keeps the assets already sent, so when only code changed, add an `--exclude` for the large ones, such as `--exclude='*.glb'`.
+- For a preview opened with `files`, call `reactviro_update_live_preview` with the `preview_id` and only what changed: `edits` (text replacements) for small changes, `files` for new or rewritten files. The open preview swaps to the new code in place.
 - Do not call `reactviro_live_preview` again for a change: it opens a second view and sends every file again.
-- If an update reports a compile error, fix it and update again. The preview keeps showing the last version that compiled.
+- If either reports a compile error, fix it and send the change again. The preview keeps showing the last version that compiled.
 
 ## Check a change yourself
 
 - `reactviro_screenshot_live_preview` returns pictures of the preview's current code: from the starting camera, from a side of the content (`front`, `back`, `left`, `right`, `top`), or from a position you give. It is a fresh render at a portrait phone's size, not the developer's open view, and it returns the page's warnings and errors and names any of the scene's objects outside the starting view. `surroundings` picks what stands around an AR scene: the default Studio backdrop the developer's preview opens on, the empty floor, or a furnished room. Take one screenshot after the first open and after any change that affects what is drawn.
 - `reactviro_interact_live_preview` runs steps in one fresh render, then returns pictures, the camera at each, the scene's console output and errors: `tap`, `hold`, `drag` (carries a node with `onDrag`, and sets a Dynamic body down), `throw` (the same move let go while still moving, so a Dynamic body with `onDrag` flies on; a shorter `ms` or a longer move throws it harder), `walk` the camera, `wait`, and `wait_for_log`, which waits for a `console.log` line so a scene that logs its state ("level 2 started") can be played to that point. Use it to check what a scene does: `onClick`, dragging, placing content on a plane, proximity, animations, reaching the next level or step. For a game or anything with `onClick`, add one interact run that plays it. Take a screenshot step first to see where to tap.
 - Look at the pictures as a designer would, not only for errors: is everything in frame, is the text sharp and unclipped, do objects cast shadows, do the materials differ, is there a HUD panel where one belongs, does each action visibly answer back. Make one pass over what fails.
-- Fix any warning or error those return before handing over, with `reactviro_update_live_preview`. A warning that something has no web implementation is the exception (see Errors and warnings).
+- Fix any warning or error those return before handing over, and send the fix the same way as any other change. A warning that something has no web implementation is the exception (see Errors and warnings).
 - If the picture shows nothing, an empty surface or a dot, say so rather than reporting success.
 - Hand the preview to the developer only after that one check. Do not open it in a browser or click through the developer's own view unless they ask.
 
