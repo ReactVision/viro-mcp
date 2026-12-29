@@ -25,7 +25,7 @@ This skill works through the `reactvision-viro` MCP server at `https://mcp.react
 Versions move, so read them rather than assuming:
 
 1. `reactviro_get_docs` with `README` for the supported platforms. For the React Native and Expo versions the current release needs, read the top of https://viro-community.readme.io/docs/installation-instructions.
-2. `reactviro_get_platform_matrix` for what iOS, Android, Meta Quest and visionOS support (it does not cover the web; use the web docs in step 3).
+2. `reactviro_get_platform_matrix` for what iOS, Android, Meta Quest, visionOS and the web support.
 3. Per platform: `QUEST_SETUP` for Meta Quest, `VISIONOS_SETUP` for visionOS, `INTEGRATION` and `USAGE` for the web renderer.
 4. Installation, with permissions and build configuration: https://viro-community.readme.io/docs/integrating-with-expo (Expo) or https://viro-community.readme.io/docs/integrating-viroreact-with-react-native-no-expo (React Native CLI).
 
