@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "reactvision-xr-builder",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "author": {
     "name": "ReactVision",
     "url": "https://www.reactvision.xyz"
@@ -107,7 +107,7 @@
         "commerce_description": "This plugin does not sell products or process payments. Users sign in to an existing ReactVision Studio account."
       },
       "publication": {
-        "release_notes": "The performance-review skill now checks OBJ models as well as GLB and glTF, and judges textures by the GPU memory the budget check estimates, not their file size. Textures the check cannot fetch (a glTF's external images, an OBJ's .mtl) are reported as not measured rather than passed."
+        "release_notes": "In Codex, Viro Live now gets your project's source files, models and images from one command instead of the code being repeated in the chat, and running the command again updates the open preview. Dot files, key files, dependencies and build output are left out. Scenes can now be checked for the web as well as iOS, Android, Meta Quest and visionOS. The setup, upgrade, 8th Wall migration and spatial anchor skills have corrected steps, including Expo and React Native installation, which navigator to use for Quest and visionOS, image target sizes, and keeping anchored content in place on Android."
       }
     }
   }
