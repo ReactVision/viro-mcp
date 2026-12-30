@@ -44,7 +44,7 @@ The quickest start is ReactVision's starter kit: https://github.com/ReactVision/
 ## First scene
 
 1. Read `reactviro_get_scene_guide`, then write the scene TSX from the props `reactviro_get_component_props` returns, shaped to what the developer wants and finished as the guide describes (lit, with shadows, in frame). Where a template matches (`reactviro_list_examples` with `tags: ["template"]`), start from it and copy it whole; from the feature demos take only how an API is called, not their look. Text, buttons and panels come from viro's UI kit, imported from `@reactvision/react-viro`, which needs version 3.5.0 or later.
-2. Run `reactviro_validate_scene` on each scene file, whole and as written, with `platforms` set to the developer's targets among `ios`, `android`, `quest` and `visionos` (there is no `web` value: check web support in the `INTEGRATION` and `USAGE` docs), and resolve or report what a platform does not support.
+2. Run `reactviro_validate_scene` on each scene file, whole and as written, with `platforms` set to the developer's targets among `ios`, `android`, `quest`, `visionos` and `web`, and resolve or report what a platform does not support.
 3. Show it with Viro Live (`reactviro_live_preview`) so the developer sees it before building.
 4. Wire it into the app with `ViroARSceneNavigator` (phone AR) or, when Meta Quest or visionOS is a target, `ViroXRSceneNavigator` (`arInitialScene` and `vrInitialScene`, or `initialScene` for both). Use `ViroVRSceneNavigator` for Cardboard VR on phones, never as a Quest panel screen. List any assets the scene needs (`reactviro_validate_scene` returns them).
 
