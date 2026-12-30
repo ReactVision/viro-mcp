@@ -11,9 +11,10 @@
             "authorizationServerBase": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1",
             "authorizationUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/authorize",
             "tokenUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/token",
-            "registrationUrl": "https://xodrhcnfauqdzzmbmmss.supabase.co/auth/v1/oauth/clients/register",
             "client": {
-              "mode": "dcr"
+              "mode": "provided",
+              "clientId": "03ae2dcc-c7f7-4659-a963-452d728cba76",
+              "tokenEndpointAuthMethod": "none"
             },
             "resource": "https://mcp.reactvision.xyz/viro",
             "baseScopes": [],
